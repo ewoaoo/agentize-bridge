@@ -9,9 +9,9 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response
 from fastapi.testclient import TestClient
 
-from agentize_bridge.access_log import AccessLogApp
-from agentize_bridge.command import create_command
-from agentize_bridge.server import AgentizeServer
+from agentize_bridge.server.access_log import AccessLogApp
+from agentize_bridge.core.command import create_command
+from agentize_bridge.server.bridge import AgentizeServer
 
 
 @pytest.mark.parametrize("mode", ["simple", "full"])
@@ -96,7 +96,7 @@ def test_command_access_log_shows_original_execution_error(capsys):
 def test_access_log_failure_keeps_response_intact(diagnostic_fails, caplog, monkeypatch):
     app = FastAPI()
     failure = RuntimeError("access log formatter failed")
-    diagnostic_logger = logging.getLogger("agentize_bridge.access_log")
+    diagnostic_logger = logging.getLogger(AccessLogApp.__module__)
 
     @app.get("/health")
     def health():

@@ -7,8 +7,8 @@ import pytest
 import uvicorn
 
 from mcp import Client
-from agentize_bridge.server import AgentizeServer
-from agentize_bridge.registry import command, snapshot, clear
+from agentize_bridge.server.bridge import AgentizeServer
+from agentize_bridge.core.registry import command, snapshot, clear
 from agentize_bridge.adapters.http_client import HttpClient
 from agentize_bridge.adapters.cli import run_cli
 from agentize_bridge.adapters import mcp_server as mcp_adapter

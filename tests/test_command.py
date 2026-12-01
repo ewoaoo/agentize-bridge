@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from agentize_bridge.command import Command, DEFAULT_TIMEOUT, create_command
+from agentize_bridge.core.command import Command, DEFAULT_TIMEOUT, create_command
 
 
 class MyService:
