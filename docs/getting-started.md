@@ -47,7 +47,7 @@ if __name__ == "__main__":
 
 ## 调用命令
 
-运行 `python app.py` 后，三种方式等价：
+在仓库根目录运行 `uv run python examples/demo.py` 启动示例应用，再打开另一个终端调用命令。
 
 ```bash
 # HTTP
@@ -55,7 +55,10 @@ curl -X POST http://127.0.0.1:8765/command/add \
   -H 'Content-Type: application/json' -d '{"a": 2, "b": 3}'
 
 # CLI
-agentize-bridge call add --args '{"a": 2, "b": 3}'
+azb status
+azb list
+azb describe add
+azb call add -a '{"a": 2, "b": 3}'
 
 # MCP：在客户端完成配置后，以工具 add 调用
 ```

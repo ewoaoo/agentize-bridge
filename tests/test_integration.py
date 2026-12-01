@@ -114,8 +114,13 @@ def test_http_client_end_to_end(running_server):
     assert client.call_command("add", {"a": 2, "b": 3}, timeout=5) == 5
 
 
-def test_cli_end_to_end(running_server, monkeypatch, capsys):
+def test_cli_end_to_end(running_server, capsys):
     _, base_url = running_server
+
+    assert run_cli(["status", "-u", base_url]) == 0
+    status = capsys.readouterr()
+    assert status.out == f"连接正常 {base_url}（--url）\n"
+    assert status.err == ""
 
     assert run_cli(["--url", base_url, "list"]) == 0
 
@@ -125,11 +130,23 @@ def test_cli_end_to_end(running_server, monkeypatch, capsys):
     assert {command["name"] for command in commands} >= {"add"}
     assert output.err == ""
 
+    assert run_cli(["describe", "add", "-u", base_url]) == 0
+    description = capsys.readouterr()
+    assert "a  integer  必填" in description.out
+    assert "b  integer  必填" in description.out
+    assert description.err == ""
+
     assert run_cli(["--url", base_url, "call", "add", "--args", '{"a": 10, "b": 20}']) == 0
 
     output = capsys.readouterr()
     assert json.loads(output.out) == 30
     assert output.err == ""
+
+    assert run_cli(["call", "add", "-u", base_url, "-a", '{"a": 10}']) == 1
+    error = capsys.readouterr()
+    assert error.out == ""
+    assert "HTTP 422" in error.err
+    assert "b: Field required" in error.err
 
 
 def test_main_thread_command_runs_through_http(running_server):

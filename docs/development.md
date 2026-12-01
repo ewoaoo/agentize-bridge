@@ -11,7 +11,7 @@ uv sync                                # 安装依赖（含测试与构建工具
 uv run pytest                          # 运行测试
 uv run pytest --cov=agentize_bridge    # 同时统计覆盖率
 uv run pytest tests/test_access_log.py # 单独运行访问日志测试，无需绑定端口
-uv run python examples/app.py          # 启动示例应用
+uv run python examples/demo.py          # 启动示例应用
 uv build                               # 构建发行包
 ```
 
