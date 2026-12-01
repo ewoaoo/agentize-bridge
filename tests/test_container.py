@@ -1,7 +1,7 @@
 import threading
 import pytest
 
-from agentize_bridge.container import Container
+from agentize_bridge.runtime.container import Container
 
 
 class DummyService:

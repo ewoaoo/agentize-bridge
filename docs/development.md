@@ -21,27 +21,29 @@ uv build                               # 构建发行包
 
 ```mermaid
 flowchart TD
-    server["server.py<br/>AgentizeServer"] --> command["command.py<br/>命令定义"]
-    server --> registry["registry.py<br/>命令注册"]
-    server --> executor["executor.py<br/>执行与校验"]
-    server --> queues["queues.py<br/>主线程队列"]
-    server --> access_log["access_log.py<br/>HTTP 访问日志"]
-    command --> schema["schema.py<br/>参数模型 / Schema"]
-    executor --> container["container.py<br/>实例容器"]
-    executor --> util["util.py<br/>实例方法识别"]
+    adapters["adapters/<br/>CLI、MCP、HTTP 客户端"]
+    server["server/<br/>HTTP 服务、调度、访问日志"]
+    runtime["runtime/<br/>命令执行、实例容器、主线程队列"]
+    core["core/<br/>命令定义、注册、参数 Schema"]
+
+    adapters -->|通过 HTTP 调用| server
+    server -->|读取命令注册快照| core
+    server -->|提交队列或调用执行器| runtime
+    runtime -->|使用命令模型| core
 ```
 
-| 模块 | 职责 |
+| 文件 | 职责 |
 | --- | --- |
-| `server.py` | 对外入口 `AgentizeServer`，HTTP 服务与请求校验 |
-| `access_log.py` | 包装 HTTP 的 ASGI 入口并输出访问日志，路由和请求处理由原 FastAPI 应用负责 |
-| `command.py` | 命令的数据模型与创建 |
-| `schema.py` | 从类型注解生成参数模型与 JSON Schema |
-| `registry.py`| 命令的注册  |
-| `executor.py` | 执行命令：线程、超时、实例绑定 |
-| `queues.py` | 主线程任务队列 |
-| `container.py` `util.py` | 实例容器，以及实例方法的识别 |
-| `adapters/` | CLI、MCP 服务与 HTTP 客户端 |
+| [`core/command.py`](../src/agentize_bridge/core/command.py) | 定义和创建命令 |
+| [`core/registry.py`](../src/agentize_bridge/core/registry.py) | 提供 `@command()` 装饰器，维护命令注册表 |
+| [`core/schema.py`](../src/agentize_bridge/core/schema.py) | 从函数注解生成参数模型和 JSON Schema |
+| [`runtime/executor.py`](../src/agentize_bridge/runtime/executor.py) | 校验参数、绑定实例并执行单条命令 |
+| [`runtime/container.py`](../src/agentize_bridge/runtime/container.py) | 注册和查找宿主实例 |
+| [`runtime/queues.py`](../src/agentize_bridge/runtime/queues.py) | 管理等待主线程处理的命令请求 |
+| [`runtime/util.py`](../src/agentize_bridge/runtime/util.py) | 识别未绑定的实例方法及其所属类 |
+| [`server/bridge.py`](../src/agentize_bridge/server/bridge.py) | 提供 `AgentizeServer`，管理 HTTP 路由、线程分流、超时和服务启停 |
+| [`server/access_log.py`](../src/agentize_bridge/server/access_log.py) | 在 ASGI 入口记录 HTTP 访问日志 |
+| [`adapters/http_client.py`](../src/agentize_bridge/adapters/http_client.py) | 提供 CLI 和 MCP 共用的 HTTP 客户端 |
 
 ## 设计要点
 

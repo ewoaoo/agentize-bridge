@@ -6,12 +6,12 @@ from threading import Event, Thread, get_ident
 import pytest
 from fastapi.testclient import TestClient
 
-from agentize_bridge.server import AgentizeServer, ServerClosedError
-from agentize_bridge.executor import (
+from agentize_bridge.server.bridge import AgentizeServer, ServerClosedError
+from agentize_bridge.runtime.executor import (
     CommandExecutionError,
     CommandNotFoundError,
 )
-from agentize_bridge.registry import command, snapshot, clear
+from agentize_bridge.core.registry import command, snapshot, clear
 
 
 @pytest.fixture(autouse=True)
