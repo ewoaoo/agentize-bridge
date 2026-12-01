@@ -146,6 +146,8 @@ def test_http_error_is_wrapped(monkeypatch):
         client.get("/missing")
 
     assert "command not found" in str(exc_info.value)
+    assert exc_info.value.status_code == 404
+    assert exc_info.value.detail == "command not found"
 
 
 def test_url_error_is_wrapped(monkeypatch):
@@ -162,6 +164,17 @@ def test_url_error_is_wrapped(monkeypatch):
         client.get("/health")
 
     assert "connection refused" in str(exc_info.value)
+    assert exc_info.value.kind == "connection"
+
+
+def test_socket_timeout_overflow_is_wrapped(monkeypatch):
+    def fake_urlopen(request, timeout):
+        raise OverflowError("timestamp out of range for platform time_t")
+
+    monkeypatch.setattr("agentize_bridge.adapters.http_client.urlopen", fake_urlopen)
+
+    with pytest.raises(HttpClientError, match="超时值超出客户端可用范围"):
+        HttpClient("http://localhost:8765").call_command("process", {}, timeout=1e100)
 
 
 def test_call_command_encodes_command_name(monkeypatch):

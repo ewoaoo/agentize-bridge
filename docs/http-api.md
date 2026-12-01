@@ -25,7 +25,7 @@
 ]
 ```
 
-CLI 的 `list` 与 MCP 的工具列表都来自这个接口。
+CLI 的 `list`、`describe` 和 MCP 的工具列表均使用这个接口。
 
 ### `POST /command/{name}`
 
