@@ -18,6 +18,8 @@
 桌面 GUI、DCC 软件等程序的状态只能在主线程中读写，无法直接接入 Web 框架，AI 代理因而无法调用它们。
 使用 `agentize-bridge` 时，只需注册命令，参数校验、线程调度与对外暴露由框架负责。
 
+命令也可以用 `BinaryResult` 返回文件或程序生成的二进制数据。HTTP 和 CLI 可以保存原始字节，MCP 也可将 PNG 和 JPEG 作为图像工具结果返回。 [返回二进制数据](docs/commands.md#返回二进制数据)
+
 ```mermaid
 flowchart LR
     subgraph app["应用进程"]
@@ -82,7 +84,7 @@ azb call add -a '{"a": 2, "b": 3}'                             # 5
 
 | | 说明 |
 | --- | --- |
-| [定义命令](docs/commands.md) | 参数、类型校验与 JSON Schema |
+| [定义命令](docs/commands.md) | 参数、类型校验与二进制返回值 |
 | [线程模型](docs/threading.md) | `worker` 与 `main`，接入主循环 |
 | [实例方法](docs/instance-methods.md) | 暴露已有对象的方法 |
 | [HTTP API](docs/http-api.md) · [CLI](docs/cli.md) · [MCP](docs/mcp.md) | 三种调用方式 |

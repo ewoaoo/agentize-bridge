@@ -147,6 +147,22 @@ def test_call_tool_returns_http_errors_as_error_results():
     assert "Field required" in result.content[0].text
 
 
+@pytest.mark.parametrize(("value", "hint"), [
+    ((b"data", "application/octet-stream"), "--output"),
+    ((b"", "image/png"), "空图片"),
+    ((b"data", "image/png"), "请求更小的图片"),
+])
+def test_call_tool_returns_actionable_errors_for_unusable_binary_results(monkeypatch, value, hint):
+    monkeypatch.setattr(mcp_adapter, "_MAX_IMAGE_BASE64_BYTES", 4)
+    server = mcp_adapter._create_server(FakeClient(result=value), [COMMAND], timeout=5)
+
+    result = _run(server, lambda c: c.call_tool("process_image", {"threshold": 0.5}))
+
+    assert result.is_error is True
+    assert result.content[0].type == "text"
+    assert hint in result.content[0].text
+
+
 def test_call_tool_rejects_unknown_tool():
     server = mcp_adapter._create_server(FakeClient(), [{"name": "ping"}], timeout=30)
 

@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import base64
 import json
 import os
 from typing import Any
@@ -9,14 +10,21 @@ from mcp.server.stdio import stdio_server
 from mcp.types import (
     CallToolRequestParams,
     CallToolResult,
+    ImageContent,
     ListToolsResult,
     PaginatedRequestParams,
     TextContent,
-    Tool,
+    Tool
 )
 
 from .. import __version__
-from .http_client import HttpClient, HttpClientError
+from .http_client import IMAGE_MEDIA_TYPES, HttpClient, HttpClientError
+
+_MAX_IMAGE_BASE64_BYTES = 1024 * 1024
+
+
+def _tool_error(message: str) -> CallToolResult:
+    return CallToolResult(content=[TextContent(type="text", text=message)], is_error=True)
 
 
 def _create_server(client: HttpClient, commands: list[dict[str, Any]], timeout: float) -> Server:
@@ -44,8 +52,28 @@ def _create_server(client: HttpClient, commands: list[dict[str, Any]], timeout: 
         except HttpClientError as exc:
             # 低层 Server 会把 handler 里抛出的异常变成通用的协议错误，模型读不到原因；
             # 这里改为返回 is_error 结果，让模型看到服务端的校验信息并自行重试。
-            return CallToolResult(content=[TextContent(type="text", text=str(exc))], is_error=True)
-        return CallToolResult(content=[TextContent(type="text", text=json.dumps(result, ensure_ascii=False))])
+            return _tool_error(str(exc))
+
+        if not isinstance(result, tuple):
+            return CallToolResult(content=[TextContent(type="text", text=json.dumps(result, ensure_ascii=False))])
+
+        data, media_type = result
+        if media_type not in IMAGE_MEDIA_TYPES:
+            return _tool_error("此命令返回二进制文件，请使用 CLI 的 --output 保存")
+        if not data:
+            return _tool_error("命令返回了空图片")
+
+        encoded_size = 4 * ((len(data) + 2) // 3)
+        if encoded_size > _MAX_IMAGE_BASE64_BYTES:
+            return _tool_error("图片编码后超过 1 MiB，请请求更小的图片或使用 CLI 的 --output 保存")
+
+        return CallToolResult(content=[
+            ImageContent(
+                type="image",
+                data=base64.b64encode(data).decode("ascii"),
+                mime_type=media_type,
+            ),
+        ])
 
     return Server("agentize-bridge-mcp", version=__version__, on_list_tools=list_tools, on_call_tool=call_tool)
 

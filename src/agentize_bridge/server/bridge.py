@@ -8,18 +8,33 @@ from os import PathLike
 from queue import Empty
 from threading import Thread
 from typing import Any, Mapping
-from fastapi import Body, FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from .access_log import AccessLogApp, LogMode
+from .accept import DECLARED_MEDIA_TYPES, JSON_MEDIA_TYPE, accepted_media_types
 from agentize_bridge import __version__
 from agentize_bridge.runtime import CommandQueue, Container, CommandExecutor, CommandNotFoundError, CommandArgumentsError, CommandExecutionError
-from agentize_bridge.core import Command, snapshot
+from agentize_bridge.core import BinaryResult, Command, snapshot
 
 
 class ServerClosedError(RuntimeError):
     """ 服务已关闭：不再受理新请求，已排队的请求会被失败化 """
+
+
+class _OutputNotAcceptableError(ValueError):
+    def __init__(self, available: frozenset[str], accepted: frozenset[str]) -> None:
+        if JSON_MEDIA_TYPE in available:
+            detail = "请求已收到，但命令输出为 JSON，未返回可保存的文件"
+        elif accepted == DECLARED_MEDIA_TYPES["json"]:
+            detail = "请求已收到，但客户端只接收 JSON，二进制文件未保存"
+        elif len(available) == 1:
+            media_type = next(iter(available))
+            detail = f"请求已收到，但客户端不接收 {media_type}，文件未保存"
+        else:
+            detail = "请求已收到，但客户端不接收此命令的二进制输出，文件未保存"
+        super().__init__(detail)
 
 
 class AgentizeServer:
@@ -153,6 +168,7 @@ class AgentizeServer:
                     "description": command.description,
                     "thread": command.thread,
                     "input_schema": command.input_schema,
+                    "output": {"kind": command.output_kind},
                 }
                 for command in self._commands.values()
             ]
@@ -160,11 +176,26 @@ class AgentizeServer:
         @app.post("/command/{name}")
         async def execute_command(
                 name: str,
+                request: Request,
                 arguments: dict[str, Any] = Body(...),
                 timeout: float | None = Query(default=None, gt=0)
         ) -> Any:
+            accepted = accepted_media_types(request.headers.getlist("accept"))
             try:
-                return await self._dispatch(name, arguments, timeout=timeout)
+                result = await self._dispatch(name, arguments, timeout=timeout, accepted=accepted)
+                if isinstance(result, Response):
+                    return result
+
+                media_type = JSON_MEDIA_TYPE
+                if isinstance(result, BinaryResult):
+                    media_type = result.media_type
+                    result = Response(content=result.data, media_type=media_type)
+
+                if media_type not in accepted:
+                    raise _OutputNotAcceptableError(frozenset({media_type}), accepted)
+                return result
+            except _OutputNotAcceptableError as exc:
+                raise HTTPException(status_code=406, detail=str(exc)) from exc
             except ServerClosedError as exc:
                 raise HTTPException(status_code=503, detail=str(exc)) from exc
             except CommandNotFoundError as exc:
@@ -176,7 +207,14 @@ class AgentizeServer:
             except TimeoutError as exc:
                 raise HTTPException(status_code=504, detail=f"command {name!r} timed out") from exc
 
-    async def _dispatch(self, name: str, arguments: Mapping[str, Any], *, timeout: float | None = None) -> Any:
+    async def _dispatch(
+            self,
+            name: str,
+            arguments: Mapping[str, Any],
+            *,
+            timeout: float | None = None,
+            accepted: frozenset[str] | None = None
+    ) -> Any:
         with self._state_lock:
             if self._closed:
                 raise ServerClosedError("AgentizeServer 已经关闭")
@@ -184,6 +222,10 @@ class AgentizeServer:
             command = self._commands.get(name)
             if command is None:
                 raise CommandNotFoundError(f"找不到命令 {name}")
+
+            available = DECLARED_MEDIA_TYPES.get(command.output_kind)
+            if accepted is not None and available is not None and available.isdisjoint(accepted):
+                raise _OutputNotAcceptableError(available, accepted)
 
             args = dict(arguments or {})
             if command.thread == "worker":

@@ -7,6 +7,11 @@ _DATA_KEYS = ("default", "enum", "const", "examples")
 
 
 def build_args_model(fn: Callable[..., Any]) -> type[BaseModel]:
+    model, _ = build_args_model_and_return_type(fn)
+    return model
+
+
+def build_args_model_and_return_type(fn: Callable[..., Any]) -> tuple[type[BaseModel], Any]:
     signature = inspect.signature(fn)
     hints = get_type_hints(fn, include_extras=True)
 
@@ -21,7 +26,8 @@ def build_args_model(fn: Callable[..., Any]) -> type[BaseModel]:
             raise TypeError(f"参数 {param.name!r} 缺少类型注解（需要任意类型请显式标注 Any）")
         fields[param.name] = (hints[param.name], ... if param.default is param.empty else param.default)
 
-    return create_model("CommandArguments", __config__=ConfigDict(extra="forbid"), **fields)
+    model = create_model("CommandArguments", __config__=ConfigDict(extra="forbid"), **fields)
+    return model, hints.get("return")
 
 
 def input_schema(model: type[BaseModel]) -> dict[str, Any]:

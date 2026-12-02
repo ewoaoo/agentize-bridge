@@ -1,10 +1,13 @@
 import json
-from http.client import HTTPException
+from http.client import HTTPException, HTTPResponse
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from urllib.parse import quote
 
 _MARGIN_SECONDS = 5.0
+_MAX_BINARY_BYTES = 16 * 1024 * 1024
+IMAGE_MEDIA_TYPES = frozenset({"image/png", "image/jpeg"})
+BINARY_MEDIA_TYPES = IMAGE_MEDIA_TYPES | {"application/octet-stream"}
 
 
 class HttpClientError(Exception):
@@ -33,25 +36,60 @@ def _error_detail(body: str) -> str | list | None:
     return detail if isinstance(detail, (str, list)) else None
 
 
+def _read_binary_response(response: HTTPResponse) -> bytes:
+    content_length = response.headers.get("Content-Length")
+    try:
+        expected_length = int(content_length) if content_length is not None else None
+    except ValueError as exc:
+        raise HttpClientError("无效的二进制响应长度", kind="response") from exc
+    if expected_length is not None and expected_length < 0:
+        raise HttpClientError("无效的二进制响应长度", kind="response")
+    if expected_length is not None and expected_length > _MAX_BINARY_BYTES:
+        raise HttpClientError("二进制响应超过 16 MiB 读取上限", kind="response")
+
+    data = response.read(_MAX_BINARY_BYTES + 1)
+    if len(data) > _MAX_BINARY_BYTES:
+        raise HttpClientError("二进制响应超过 16 MiB 读取上限", kind="response")
+    if expected_length is not None and len(data) != expected_length:
+        raise HttpClientError("二进制响应长度不完整", kind="response")
+    return data
+
+
 class HttpClient:
     def __init__(self, base_url: str, timeout: float = 30, margin: float = _MARGIN_SECONDS):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.margin = margin
 
-    def request(self, method: str, path: str, body: dict | None = None, timeout: float | None = None):
+    def request(
+            self,
+            method: str,
+            path: str,
+            body: dict | None = None,
+            timeout: float | None = None,
+            *,
+            allow_binary: bool = False,
+            accept: str | None = None
+    ):
         url = f"{self.base_url}/{path.lstrip('/')}"
         data = json.dumps(body).encode("utf-8") if body is not None else None
         socket_timeout = self.timeout if timeout is None else timeout
+        headers = {"Content-Type": "application/json"}
+        if accept is not None:
+            headers["Accept"] = accept
 
         try:
             request = Request(
                 url,
                 data=data,
-                headers={"Content-Type": "application/json"},
+                headers=headers,
                 method=method
             )
             with urlopen(request, timeout=socket_timeout) as response:
+                if allow_binary:
+                    media_type = response.headers.get_content_type()
+                    if media_type in BINARY_MEDIA_TYPES:
+                        return _read_binary_response(response), media_type
                 content = response.read()
         except HTTPError as exc:
             with exc:
@@ -87,6 +125,7 @@ class HttpClient:
     def post(self, path: str, body: dict | None = None, timeout: float | None = None):
         return self.request("POST", path, body, timeout=timeout)
 
-    def call_command(self, name: str, arguments: dict, timeout: float):
+    def call_command(self, name: str, arguments: dict, timeout: float, *, accept: str | None = None):
+        """返回解析后的 JSON 值，或二进制响应的 (bytes, media_type) 元组。"""
         path = f"/command/{quote(name, safe='')}?timeout={timeout}"
-        return self.post(path, arguments, timeout=timeout + self.margin)
+        return self.request("POST", path, arguments, timeout=timeout + self.margin, allow_binary=True, accept=accept)

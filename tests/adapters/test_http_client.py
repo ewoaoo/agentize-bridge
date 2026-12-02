@@ -1,15 +1,20 @@
 import json
+from email.message import Message
 from io import BytesIO
 from urllib.error import HTTPError, URLError
 
 import pytest
 
+from agentize_bridge.adapters import http_client
 from agentize_bridge.adapters.http_client import HttpClient, HttpClientError
 
 
 class FakeResponse:
-    def __init__(self, content: bytes):
-        self.content = content
+    def __init__(self, content: bytes, headers=()):
+        self.content = BytesIO(content)
+        self.headers = Message()
+        for name, value in headers:
+            self.headers[name] = value
 
     def __enter__(self):
         return self
@@ -17,8 +22,8 @@ class FakeResponse:
     def __exit__(self, *args):
         pass
 
-    def read(self):
-        return self.content
+    def read(self, size=-1):
+        return self.content.read(size)
 
 
 def test_init_strips_trailing_slash():
@@ -200,6 +205,43 @@ def test_call_command_encodes_command_name(monkeypatch):
     assert json.loads(captured["request"].data.decode("utf-8")) == {
         "threshold": 0.5
     }
+
+
+def test_call_command_reads_binary_by_content_type(monkeypatch):
+    response = FakeResponse(b"1234", [("Content-Type", "Image/PNG; name=screenshot.png")])
+    monkeypatch.setattr(http_client, "urlopen", lambda request, timeout: response)
+    monkeypatch.setattr(http_client, "_MAX_BINARY_BYTES", 4)
+
+    result = HttpClient("http://localhost:8765").call_command("screenshot", {}, timeout=5)
+
+    assert result == (b"1234", "image/png")
+
+
+def test_call_command_preserves_json_arrays(monkeypatch):
+    response = FakeResponse(b'["payload", "image/png"]', [("Content-Type", "application/json")])
+    monkeypatch.setattr(http_client, "urlopen", lambda request, timeout: response)
+
+    result = HttpClient("http://localhost:8765").call_command("get_pair", {}, timeout=5)
+
+    assert result == ["payload", "image/png"]
+
+
+@pytest.mark.parametrize(("headers", "content", "error"), [
+    ([], b"123456", "超过"),
+    ([("Content-Length", "6")], b"", "超过"),
+    ([("Content-Length", "4")], b"123", "长度不完整"),
+    ([("Content-Length", "-1")], b"", "无效"),
+    ([("Content-Length", "unknown")], b"", "无效"),
+])
+def test_call_command_rejects_invalid_binary_responses(monkeypatch, headers, content, error):
+    response = FakeResponse(content, [("Content-Type", "application/octet-stream"), *headers])
+    monkeypatch.setattr(http_client, "urlopen", lambda request, timeout: response)
+    monkeypatch.setattr(http_client, "_MAX_BINARY_BYTES", 4)
+
+    with pytest.raises(HttpClientError, match=error) as exc_info:
+        HttpClient("http://localhost:8765").call_command("download", {}, timeout=5)
+
+    assert exc_info.value.kind == "response"
 
 
 def test_call_command_passes_timeout_and_adds_margin_to_socket(monkeypatch):

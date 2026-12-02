@@ -2,13 +2,15 @@ import inspect
 import math
 from concurrent.futures import Future
 from dataclasses import dataclass
-from typing import Callable, Any, Literal
+from typing import Annotated, Any, Callable, Literal, get_args, get_origin
 
 from pydantic import BaseModel
 
-from .schema import build_args_model, input_schema
+from .result import BinaryResult
+from .schema import build_args_model_and_return_type, input_schema
 
 ThreadMode = Literal["main", "worker"]
+OutputKind = Literal["json", "binary", "unknown"]
 
 DEFAULT_TIMEOUT: float = 30.0
 
@@ -22,6 +24,7 @@ class Command:
     thread: ThreadMode  # "main": 只能在主线程执行; "worker": 可以在工作线程上执行
     timeout: float
     args_model: type[BaseModel]  # 同一个模型：既生成 schema，也用来校验参数
+    output_kind: OutputKind
 
 
 @dataclass(slots=True)
@@ -48,7 +51,7 @@ def create_command(
     if inspect.iscoroutinefunction(fn) and thread == "main":
         raise TypeError("异步命令不能使用 thread='main'；请使用 thread='worker'，以便协程可以在工作线程上运行")
 
-    args_model = build_args_model(fn)
+    args_model, return_type = build_args_model_and_return_type(fn)
 
     doc = inspect.getdoc(fn) or ""
     resolved_name = name or fn.__name__
@@ -61,5 +64,19 @@ def create_command(
         input_schema=input_schema(args_model),
         thread=thread,
         timeout=timeout,
-        args_model=args_model
+        args_model=args_model,
+        output_kind=_infer_output_kind(return_type)
     )
+
+
+def _infer_output_kind(annotation: Any) -> OutputKind:
+    while get_origin(annotation) is Annotated:
+        annotation = get_args(annotation)[0]
+
+    result_type = get_origin(annotation) or annotation
+    if isinstance(result_type, type):
+        if issubclass(result_type, BinaryResult):
+            return "binary"
+        if issubclass(result_type, (BaseModel, dict, list, tuple, str, int, float, type(None))):
+            return "json"
+    return "unknown"

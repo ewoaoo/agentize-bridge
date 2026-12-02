@@ -65,6 +65,17 @@ azb call add -a '{"a": 2, "b": 3}'
 
 三者的结果均为 `5`，区别只在接入与执行方式。MCP 需先在客户端完成配置，见 [MCP](mcp.md)。
 
+## 返回文件
+
+在 `examples/` 放一个名为 `sample.bin` 的示例文件，将 `export_file` 命令添加到 `examples/demo.py` 的启动代码之前，然后重启示例应用。 [文件返回示例](commands.md#返回二进制数据)
+
+```bash
+azb describe export_file
+azb call export_file -o export.bin
+```
+
+`describe` 会显示输出类型和保存示例，`call` 将返回的原始字节写入 `export.bin`。 [CLI 保存](cli.md#保存二进制结果) · [HTTP 下载](http-api.md#下载二进制结果)
+
 ## 启动与关闭
 
 - `start_http()` 在后台线程启动服务，最多等待 10 秒；启动失败（如端口被占用）时抛出异常。每个实例只能启动一次。
