@@ -71,7 +71,30 @@ def spawn(
 
 ## 返回值
 
-返回值需要能序列化为 JSON，原样作为响应体。命令内抛出的异常将返回 `500`，**异常文本会包含在响应中**，见[安全与限制](security.md)。
+普通返回值以 JSON 作为响应体。Bridge 根据返回注解在 `/commands` 发布输出类别，例如 `-> dict` 对应 `json`，`-> BinaryResult` 对应 `binary`。缺少明确注解或注解包含多种可能结果时，类别为 `unknown`。具体媒体类型由实际返回值确定。
+
+### 返回二进制数据
+
+`BinaryResult(data, media_type=...)` 接收原始 `bytes`，可用于返回文件内容或宿主生成的二进制数据。默认媒体类型 `application/octet-stream` 适用于通用文件，例如压缩包、音频文件或模型数据。
+
+下面的命令读取脚本同目录的 `sample.bin`，可以直接加到最小示例里。
+
+```python
+from pathlib import Path
+
+from agentize_bridge import BinaryResult, command
+
+
+@command()
+def export_file() -> BinaryResult:
+    """返回示例文件。"""
+    data = Path(__file__).with_name("sample.bin").read_bytes()
+    return BinaryResult(data)
+```
+
+需要通过 MCP 返回图像内容时，给 PNG 或 JPEG 的原始字节分别设置 `media_type="image/png"` 或 `media_type="image/jpeg"`。如果宿主必须在主线程读取或生成数据，给命令设置 `thread="main"`。 [线程模型](threading.md) · [CLI 保存](cli.md#保存二进制结果) · [HTTP 下载](http-api.md#下载二进制结果) · [MCP 返回行为](mcp.md#行为)
+
+命令内抛出的异常将返回 `500`，**异常文本会包含在响应中**。 [安全与限制](security.md)
 
 ---
 

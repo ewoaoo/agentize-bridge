@@ -7,17 +7,20 @@
 ## 常用命令
 
 ```bash
-uv sync                                # 安装依赖（含测试与构建工具）
-uv run pytest                          # 运行测试
-uv run pytest --cov=agentize_bridge    # 同时统计覆盖率
-uv run pytest tests/test_access_log.py # 单独运行访问日志测试，无需绑定端口
-uv run python examples/demo.py          # 启动示例应用
-uv build                               # 构建发行包
+uv sync                                           # 安装依赖（含测试与构建工具）
+uv run pytest                                     # 运行测试
+uv run pytest --cov=agentize_bridge               # 同时统计覆盖率
+uv run pytest tests/server/test_access_log.py     # 单独运行访问日志测试
+uv run pytest --ignore=tests/test_integration.py  # 运行无需监听端口的测试
+uv run python examples/demo.py                    # 启动示例应用
+uv build                                          # 构建发行包
 ```
 
 ## 代码结构
 
-源码位于 `src/agentize_bridge/`，测试位于 `tests/`。
+源码位于 `src/agentize_bridge/`。`tests/` 按源码目录划分为 `core/`、`runtime/`、`server/` 和 `adapters/`。跨层集成测试位于 `tests/test_integration.py`。
+
+CLI 测试位于 `tests/adapters/cli/`，按入口、参数解析、命令执行和输出格式组织。
 
 ```mermaid
 flowchart TD
@@ -34,14 +37,16 @@ flowchart TD
 
 | 文件 | 职责 |
 | --- | --- |
-| [`core/command.py`](../src/agentize_bridge/core/command.py) | 定义和创建命令 |
+| [`core/command.py`](../src/agentize_bridge/core/command.py) | 创建命令并从返回注解推断输出类别 |
 | [`core/registry.py`](../src/agentize_bridge/core/registry.py) | 提供 `@command()` 装饰器，维护命令注册表 |
+| [`core/result.py`](../src/agentize_bridge/core/result.py) | 定义命令的二进制返回类型 `BinaryResult` |
 | [`core/schema.py`](../src/agentize_bridge/core/schema.py) | 从函数注解生成参数模型和 JSON Schema |
 | [`runtime/executor.py`](../src/agentize_bridge/runtime/executor.py) | 校验参数、绑定实例并执行单条命令 |
 | [`runtime/container.py`](../src/agentize_bridge/runtime/container.py) | 注册和查找宿主实例 |
 | [`runtime/queues.py`](../src/agentize_bridge/runtime/queues.py) | 管理等待主线程处理的命令请求 |
 | [`runtime/util.py`](../src/agentize_bridge/runtime/util.py) | 识别未绑定的实例方法及其所属类 |
 | [`server/bridge.py`](../src/agentize_bridge/server/bridge.py) | 提供 `AgentizeServer`，管理 HTTP 路由、线程分流、超时和服务启停 |
+| [`server/accept.py`](../src/agentize_bridge/server/accept.py) | 协商命令响应的媒体类型 |
 | [`server/access_log.py`](../src/agentize_bridge/server/access_log.py) | 在 ASGI 入口记录 HTTP 访问日志 |
 | [`adapters/http_client.py`](../src/agentize_bridge/adapters/http_client.py) | 提供 CLI 和 MCP 共用的 HTTP 客户端 |
 

@@ -1,17 +1,30 @@
 import asyncio
 import json
+import sys
 import threading
 import time
+from base64 import b64decode
 
 import pytest
 import uvicorn
+from pydantic import BaseModel, PositiveInt
 
-from mcp import Client
+from mcp import Client, StdioServerParameters
+from agentize_bridge import BinaryResult
 from agentize_bridge.server.bridge import AgentizeServer
 from agentize_bridge.core.registry import command, snapshot, clear
 from agentize_bridge.adapters.http_client import HttpClient
-from agentize_bridge.adapters.cli import run_cli
+from agentize_bridge.adapters.cli.app import run_cli
 from agentize_bridge.adapters import mcp_server as mcp_adapter
+
+
+_TEST_PNG = b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
+)
+
+
+class ScreenshotRegion(BaseModel):
+    width: PositiveInt
 
 
 class Calculator:
@@ -69,6 +82,11 @@ def running_server():
     def get_state() -> dict:
         """Get application state."""
         return {"status": "ready"}
+
+    @command()
+    def screenshot(region: ScreenshotRegion) -> BinaryResult:
+        assert region.width == 1
+        return BinaryResult(_TEST_PNG, media_type="image/png")
 
     server._commands.update(snapshot())
     config = uvicorn.Config(
@@ -133,6 +151,7 @@ def test_cli_end_to_end(running_server, capsys):
     assert run_cli(["describe", "add", "-u", base_url]) == 0
     description = capsys.readouterr()
     assert "a  integer  必填" in description.out
+    assert "输出类型: JSON\n\n参数:\n" in description.out
     assert "b  integer  必填" in description.out
     assert description.err == ""
 
@@ -196,6 +215,39 @@ def test_mcp_tool_end_to_end(running_server):
             assert "422" in bad.content[0].text
 
     asyncio.run(run_test())
+
+
+def test_screenshot_result_through_http_cli_and_mcp_stdio(running_server, tmp_path, capsys):
+    _, base_url = running_server
+    arguments = {"region": {"width": 1}}
+    response = HttpClient(base_url).call_command("screenshot", arguments, timeout=5)
+    assert response == (_TEST_PNG, "image/png")
+
+    assert run_cli(["call", "screenshot", "-u", base_url, "-a", json.dumps(arguments)]) == 1
+    error = capsys.readouterr()
+    assert "HTTP 406" in error.err
+    assert "-o PATH" in error.err
+
+    output = tmp_path / "screenshot.png"
+    output.write_bytes(b"previous")
+    assert run_cli(["call", "screenshot", "-u", base_url, "-a", json.dumps(arguments), "-o", str(output)]) == 0
+    assert output.read_bytes() == _TEST_PNG
+    assert str(output) in capsys.readouterr().out
+
+    async def verify_mcp():
+        transport = StdioServerParameters(
+            command=sys.executable,
+            args=["-m", mcp_adapter.__name__, "--url", base_url],
+        )
+        async with Client(transport, read_timeout_seconds=10) as client:
+            result = await client.call_tool("screenshot", arguments)
+            assert result.is_error is False
+            image, = result.content
+            assert image.type == "image"
+            assert image.mime_type == "image/png"
+            assert b64decode(image.data, validate=True) == _TEST_PNG
+
+    asyncio.run(verify_mcp())
 
 
 def test_http_client_end_to_end_with_di(running_server):

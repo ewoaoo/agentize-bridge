@@ -28,6 +28,7 @@ class CommandDetails:
     name: str
     description: str | None
     thread: str | None
+    output_label: str
     parameters: list[ParameterDetails] | None
     example: str | None
 
@@ -65,28 +66,29 @@ def _display_width(text: str) -> int:
 
 
 def _render_details(details: CommandDetails) -> str:
-    """  """
     lines = [details.name]
     if details.description:
         lines.append(details.description)
     if details.thread:
-        lines.append(f"\n执行线程: {details.thread}")
+        lines.extend(["", f"执行线程: {details.thread}"])
+
+    lines.extend(["", f"输出类型: {details.output_label}", ""])
 
     if details.parameters is None:
-        lines.append("服务端未提供参数 Schema")
+        lines.append("参数: 服务端未提供 Schema")
     elif not details.parameters:
-        lines.append("无参数")
+        lines.append("参数: 无")
     else:
-        lines.extend(["", "参数"])
+        lines.append("参数:")
         for parameter in details.parameters:
             presence = "必填" if parameter.required else "可选"
             text = f"  {parameter.name}  {parameter.type_name}  {presence}"
             if parameter.has_default:
-                text += f"  默认 {json.dumps(parameter.default, ensure_ascii=False)}"
+                text += f"  默认: {json.dumps(parameter.default, ensure_ascii=False)}"
             if parameter.description:
                 text += f"  {parameter.description}"
             lines.append(text)
 
     if details.example:
-        lines.extend(["", "示例", f"  {details.example}"])
+        lines.extend(["", "示例:", f"  {details.example}"])
     return "\n".join(lines)

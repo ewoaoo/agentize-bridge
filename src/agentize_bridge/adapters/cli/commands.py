@@ -2,10 +2,15 @@ import json
 import os
 import shlex
 from argparse import Namespace
+from contextlib import suppress
 from dataclasses import dataclass
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
-from ..http_client import HttpClient, HttpClientError
+from ..http_client import BINARY_MEDIA_TYPES, HttpClient, HttpClientError
 from .output import CommandDetails, ParameterDetails, Result
+
+_BINARY_ACCEPT = ", ".join(sorted(BINARY_MEDIA_TYPES))
 
 
 @dataclass(frozen=True)
@@ -18,6 +23,7 @@ class _Request:
     command: str | None
     arguments: str
     list_format: str
+    output_file: Path | None
 
 
 class Executor:
@@ -73,6 +79,7 @@ class Executor:
             command=getattr(options, "command", None),
             arguments=getattr(options, "args", self.DEFAULT_ARGUMENTS),
             list_format=getattr(options, "output", default_format),
+            output_file=getattr(options, "output_file", None),
         )
 
     def execute_status(self, request: _Request, client: HttpClient) -> Result:
@@ -105,12 +112,17 @@ class Executor:
             return Result("text", f"找不到命令 {request.command!r}。用 {listing} 查看命令名称。",
                           exit_code=1)
 
+        output = command.get("output")
+        kind = output.get("kind") if isinstance(output, dict) else None
+
         schema = command.get("input_schema")
         parameters = None
-        example = None
+        example_args = None
+        requires_arguments = True
         if isinstance(schema, dict):
             properties = schema.get("properties", {})
             required = set(schema.get("required", []))
+            requires_arguments = bool(required)
             parameters = [
                 ParameterDetails(
                     name=name,
@@ -125,16 +137,30 @@ class Executor:
             if parameters:
                 for value in schema.get("examples", []):
                     if isinstance(value, dict) and required <= value.keys() <= properties.keys():
-                        example = self._invocation(
-                            "call", url=request.explicit_url, command=request.command,
-                            arguments=json.dumps(value, ensure_ascii=False),
-                        )
+                        example_args = value
                         break
+
+        example = None
+        if example_args is not None or (kind == "binary" and not requires_arguments):
+            example = self._invocation(
+                "call",
+                url=request.explicit_url,
+                command=request.command,
+                arguments=json.dumps(example_args, ensure_ascii=False) if example_args is not None else None,
+                output_file="PATH" if kind == "binary" else None,
+            )
+
+        output_label = "由运行结果决定"
+        if kind == "json":
+            output_label = "JSON"
+        elif kind == "binary":
+            output_label = "二进制文件" if example else "二进制文件，用 -o PATH 保存"
 
         return Result("details", CommandDetails(
             name=command["name"],
             description=command.get("description"),
             thread=command.get("thread"),
+            output_label=output_label,
             parameters=parameters,
             example=example,
         ))
@@ -148,12 +174,17 @@ class Executor:
         if not isinstance(arguments, dict):
             return Result("text", "--args 必须是一个 JSON 对象", exit_code=1)
 
+        accept = _BINARY_ACCEPT if request.output_file is not None else "application/json"
         try:
-            value = client.call_command(request.command, arguments, timeout=request.timeout)
+            value = client.call_command(request.command, arguments, timeout=request.timeout, accept=accept)
         except HttpClientError as exc:
             if exc.status_code == 404:
                 listing = self._invocation("list", url=request.explicit_url)
                 hint = f"用 {listing} 查看命令名称。"
+            elif exc.status_code == 406:
+                hint = "用 -o PATH 保存二进制结果。"
+                if request.output_file is not None:
+                    hint = "去掉 -o 后接收 JSON 结果。"
             elif exc.status_code == 422:
                 describe = self._invocation("describe", url=request.explicit_url, command=request.command)
                 hint = f"用 {describe} 查看参数。"
@@ -162,6 +193,20 @@ class Executor:
             else:
                 raise
             return self._http_failure(request, exc, hint=hint)
+
+        if isinstance(value, tuple):
+            output_file = request.output_file
+            if output_file is None:
+                return Result("text", "请用 --output PATH 保存二进制结果", exit_code=1)
+            data, _ = value
+            try:
+                _write_binary_file(output_file, data)
+            except OSError as exc:
+                return Result("text", f"保存失败：{exc}", exit_code=1)
+            return Result("text", f"已保存到 {output_file}")
+
+        if request.output_file is not None:
+            return Result("text", "--output 用于保存二进制结果", exit_code=1)
         return Result("json", value)
 
     @staticmethod
@@ -208,18 +253,35 @@ class Executor:
             url: str | None = None,
             command: str | None = None,
             arguments: str | None = None,
+            output_file: str | None = None,
     ) -> str:
         tokens = [self.prog, action]
         if url is not None:
             tokens.extend(["--url", url])
         if arguments is not None:
             tokens.extend(["-a", arguments])
+        if output_file is not None:
+            tokens.extend(["-o", output_file])
         if command is not None:
             if command.startswith("-"):
                 tokens.extend(["--", command])
             else:
                 tokens.insert(2, command)
         return shlex.join(tokens)
+
+
+def _write_binary_file(path: Path, data: bytes) -> None:
+    temporary_path: Path | None = None
+    try:
+        with NamedTemporaryFile(dir=path.parent, prefix=".agentize-", delete=False) as file:
+            temporary_path = Path(file.name)
+            file.write(data)
+        temporary_path.replace(path)
+        temporary_path = None
+    finally:
+        if temporary_path is not None:
+            with suppress(OSError):
+                temporary_path.unlink(missing_ok=True)
 
 
 def _reject_json_constant(value: str) -> None:

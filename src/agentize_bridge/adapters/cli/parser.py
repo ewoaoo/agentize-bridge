@@ -1,6 +1,7 @@
 import math
 import re
 from argparse import ArgumentParser, ArgumentTypeError, RawDescriptionHelpFormatter, SUPPRESS, Action, _MutuallyExclusiveGroup, _SubParsersAction
+from pathlib import Path
 from typing import Iterable
 from unicodedata import combining, east_asian_width
 
@@ -97,18 +98,22 @@ def create_parser(prog: str) -> ArgumentParser:
         epilog=_epilog(prog, ("按当前输出环境选择格式", "list"), ("强制输出完整 JSON", "list --json"))
     )
     describe = add_command(
-        "describe", help="查看单个命令的参数",
-        description="查看指定命令的参数类型、必填项和默认值。",
+        "describe", help="查看单个命令的参数和输出类别",
+        description="查看指定命令的参数类型、必填项、默认值和输出类别。",
         usage="%(prog)s [选项] NAME",
-        epilog=_epilog(prog, ("查看 add 的参数", "describe add"))
+        epilog=_epilog(
+            prog,
+            ("查看 export_file 的参数和输出类别", "describe export_file"),
+            ("调用命令并保存二进制结果", "call export_file -o export.bin")
+        )
     )
     call = add_command(
         "call", help="执行指定命令",
-        description="执行宿主应用的命令，并将结果以 JSON 写入标准输出。",
+        description="执行宿主应用的命令，输出 JSON 或保存二进制结果。",
         usage="%(prog)s [选项] NAME",
         epilog=_epilog(
             prog, ("调用 add，-a 传入 JSON 参数", """call add -a '{"a": 2, "b": 3}'"""),
-            note="call 的等待上限会发送给服务端，客户端另保留约 5 秒网络余量。",
+            note="call 的等待上限会发送给服务端，客户端另保留约 5 秒网络余量。"
         )
     )
 
@@ -127,6 +132,8 @@ def create_parser(prog: str) -> ArgumentParser:
                         help="输出命令名和简介")
     groups["call"].add_argument("-a", "--args", metavar="JSON", default=SUPPRESS,
                                 help=f"命令参数，必须是 JSON 对象，默认 {Executor.DEFAULT_ARGUMENTS}")
+    groups["call"].add_argument("-o", "--output", dest="output_file", metavar="PATH", type=Path,
+                                help="将二进制结果保存到指定文件")
 
     for action, group in groups.items():
         _add_connection_options(group, action=action)

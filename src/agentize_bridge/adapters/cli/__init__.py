@@ -1,3 +1,3 @@
-from .app import main, run_cli
+from .app import main
 
-__all__ = ["main", "run_cli"]
+__all__ = ["main"]

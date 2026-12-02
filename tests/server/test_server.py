@@ -6,6 +6,7 @@ from threading import Event, Thread, get_ident
 import pytest
 from fastapi.testclient import TestClient
 
+from agentize_bridge import BinaryResult
 from agentize_bridge.server.bridge import AgentizeServer, ServerClosedError
 from agentize_bridge.runtime.executor import (
     CommandExecutionError,
@@ -279,6 +280,62 @@ def test_http_execute_worker_command(server, client):
 
     assert response.status_code == 200
     assert response.json() == 5
+
+
+def test_http_execute_returns_raw_binary_result(server, client):
+    content = b"\x00\xff"
+
+    @command()
+    def export() -> BinaryResult:
+        return BinaryResult(content)
+
+    server._commands.update(snapshot())
+    response = client.post("/command/export", json={})
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/octet-stream"
+    assert response.content == content
+
+
+def test_http_rejects_unacceptable_output_before_dispatch(server, capsys):
+    calls = []
+
+    @command()
+    def export() -> BinaryResult:
+        calls.append("export")
+        return BinaryResult(b"data", media_type="image/png")
+
+    server._commands.update(snapshot())
+    with TestClient(server._http_app) as client:
+        response = client.post("/command/export", json={}, headers={"Accept": "application/json"})
+        assert client.get("/commands").json()[0]["output"] == {"kind": "binary"}
+
+    message = "请求已收到，但客户端只接收 JSON，二进制文件未保存"
+    assert response.status_code == 406
+    assert calls == []
+    assert response.json()["detail"] == message
+    warning, = capsys.readouterr().out.splitlines()
+    assert warning.startswith("WARNING:")
+    assert '"POST /command/export" 406' in warning
+    assert warning.endswith(f" | {message}")
+
+
+def test_http_checks_actual_output_type_for_mixed_return(server, client):
+    @command()
+    def export() -> BinaryResult | dict:
+        return BinaryResult(b"data", media_type="image/png")
+
+    server._commands.update(snapshot())
+    response = client.post(
+        "/command/export", json={}, headers={"Accept": "image/png;q=0, image/*;q=0.8"},
+    )
+
+    assert response.status_code == 406
+    assert response.json()["detail"] == "请求已收到，但客户端不接收 image/png，文件未保存"
+    assert client.get("/commands").json()[0]["output"] == {"kind": "unknown"}
+    accepted = client.post("/command/export", json={}, headers={"Accept": "image/*;q=0.8"})
+    assert accepted.status_code == 200
+    assert accepted.content == b"data"
 
 
 def test_http_execute_unknown_command(client):

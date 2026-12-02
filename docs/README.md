@@ -42,7 +42,7 @@ flowchart LR
 
 | | 说明 |
 | --- | --- |
-| [**定义命令**](commands.md) | `@command` 的参数、类型校验与 JSON Schema |
+| [**定义命令**](commands.md) | `@command` 的参数、类型校验与返回值 |
 | [**线程模型**](threading.md) | `worker` 与 `main` 的区别，主循环的接入方式 |
 | [**实例方法**](instance-methods.md) | 通过容器暴露已有对象的方法 |
 
@@ -50,9 +50,9 @@ flowchart LR
 
 | | 说明 |
 | --- | --- |
-| [**HTTP API**](http-api.md) | 接口、请求格式与状态码 |
-| [**CLI**](cli.md) | 在终端中列出并调用命令 |
-| [**MCP**](mcp.md) | 接入 Claude Desktop 等 MCP 客户端 |
+| [**HTTP API**](http-api.md) | 接口、响应格式与状态码 |
+| [**CLI**](cli.md) | 在终端中查看命令、调用和保存结果 |
+| [**MCP**](mcp.md) | 接入 Claude Desktop 等客户端，读取图像工具结果 |
 
 ### 参考
 
@@ -67,6 +67,7 @@ flowchart LR
 | --- | --- |
 | 让 AI 调用我 GUI 程序里的函数 | [线程模型](threading.md) |
 | 给命令加上取值范围、枚举 | [定义命令](commands.md#参数与校验) |
+| 返回或下载二进制数据 | [宿主接入](commands.md#返回二进制数据) · [CLI 保存](cli.md#保存二进制结果) · [HTTP 下载](http-api.md#下载二进制结果) |
 | 暴露一个已有对象的方法 | [实例方法](instance-methods.md) |
 | 在 Claude Desktop 里用上我的命令 | [MCP](mcp.md) |
 | 搞清楚某个报错的含义 | [HTTP API · 状态码](http-api.md#状态码) |
