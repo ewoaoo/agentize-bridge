@@ -3,6 +3,7 @@ import asyncio
 import base64
 import json
 import os
+from pathlib import Path
 from typing import Any
 
 from mcp.server import Server, ServerRequestContext
@@ -18,7 +19,14 @@ from mcp.types import (
 )
 
 from .. import __version__
-from .http_client import IMAGE_MEDIA_TYPES, HttpClient, HttpClientError
+from .http_client import (
+    BRIDGE_URL_ENV,
+    DEFAULT_BRIDGE_URL,
+    IMAGE_MEDIA_TYPES,
+    HttpClient,
+    HttpClientError,
+    resolve_auth_from_env,
+)
 
 _MAX_IMAGE_BASE64_BYTES = 1024 * 1024
 
@@ -78,8 +86,9 @@ def _create_server(client: HttpClient, commands: list[dict[str, Any]], timeout: 
     return Server("agentize-bridge-mcp", version=__version__, on_list_tools=list_tools, on_call_tool=call_tool)
 
 
-async def _serve(base_url: str, *, timeout: float = 30) -> None:
-    client = HttpClient(base_url, timeout=timeout)
+async def _serve(base_url: str, *, timeout: float = 30, token_file: Path | None = None) -> None:
+    auth = {"token_file": token_file} if token_file is not None else resolve_auth_from_env(base_url)
+    client = HttpClient(base_url, timeout=timeout, **auth)
     commands = await asyncio.to_thread(client.get, "/commands")
     server = _create_server(client, commands, timeout)
     async with stdio_server() as (read_stream, write_stream):
@@ -90,12 +99,19 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="agentize-bridge-mcp")
     parser.add_argument(
         "--url",
-        default=os.environ.get("AGENTIZE_BRIDGE_URL", "http://127.0.0.1:8765"),
+        default=os.environ.get(BRIDGE_URL_ENV, DEFAULT_BRIDGE_URL),
         help="正在运行的 Agentize Bridge 服务器的基础 URL",
+    )
+    parser.add_argument(
+        "--token-file",
+        type=Path,
+        default=None,
+        help="从指定文件读取访问令牌，优先于环境变量",
     )
     parser.add_argument("--timeout", type=float, default=30, help="command timeout in seconds")
     options = parser.parse_args()
-    asyncio.run(_serve(options.url, timeout=options.timeout))
+    serve_kwargs = {"token_file": options.token_file} if options.token_file is not None else {}
+    asyncio.run(_serve(options.url, timeout=options.timeout, **serve_kwargs))
 
 
 if __name__ == "__main__":

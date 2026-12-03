@@ -24,6 +24,13 @@ _ACCESS_LOGGER = "agentize_bridge.access_logger"
 _ACCESS_DETAIL = "agentize_bridge.access_detail"
 
 
+def record_access_detail(scope: Scope, detail: object) -> None:
+    """供内部中间件写入访问日志详情（仅在 AccessLogApp 已激活时生效）。"""
+    state = scope.get("state")
+    if isinstance(state, dict) and _ACCESS_LOGGER in state:
+        state[_ACCESS_DETAIL] = detail
+
+
 class AccessLogApp:
     """ 在原应用的 ASGI 入口记录访问日志 """
 

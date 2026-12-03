@@ -327,3 +327,74 @@ def test_mcp_tool_end_to_end_with_async_di(running_server):
             assert json.loads(result.content[0].text) == "async_worker: 7"
 
     asyncio.run(run_test())
+
+
+def test_authenticated_end_to_end_http_cli_and_mcp(tmp_path, monkeypatch, capsys):
+    clear()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("AGENTIZE_BRIDGE_URL", raising=False)
+    monkeypatch.delenv("AGENTIZE_BRIDGE_TOKEN", raising=False)
+    monkeypatch.delenv("AGENTIZE_BRIDGE_TOKEN_FILE", raising=False)
+
+    @command(thread="worker")
+    def multiply(a: int, b: int) -> int:
+        return a * b
+
+    server = AgentizeServer(name="Auth Integration", auth=True)
+    server._commands.update(snapshot())
+    token_file = tmp_path / "bridge-token.json"
+    token = json.loads(token_file.read_text(encoding="utf-8"))["token"]
+
+    config = uvicorn.Config(server.fastapi_app, host="127.0.0.1", port=0, log_level="error")
+    http_server = uvicorn.Server(config)
+    thread = threading.Thread(target=http_server.run, daemon=True)
+    thread.start()
+
+    try:
+        deadline = time.monotonic() + 10
+        while not http_server.started:
+            assert thread.is_alive()
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+
+        port = http_server.servers[0].sockets[0].getsockname()[1]
+        base_url = f"http://127.0.0.1:{port}"
+
+        # 无凭据请求被 401 拒绝
+        assert run_cli(["--url", base_url, "status"]) == 1
+        assert "HTTP 401" in capsys.readouterr().err
+
+        # 通过 AGENTIZE_BRIDGE_TOKEN_FILE 调用 CLI
+        monkeypatch.setenv("AGENTIZE_BRIDGE_TOKEN_FILE", str(token_file))
+        assert run_cli(["--url", base_url, "status"]) == 1
+        assert "HTTP 401" in capsys.readouterr().err
+        monkeypatch.setenv("AGENTIZE_BRIDGE_URL", base_url)
+        assert run_cli(["--url", base_url, "call", "multiply", "-a", '{"a": 6, "b": 7}']) == 0
+        assert json.loads(capsys.readouterr().out) == 42
+
+        # 通过 AGENTIZE_BRIDGE_TOKEN 直接传字符串调用 CLI
+        monkeypatch.delenv("AGENTIZE_BRIDGE_TOKEN_FILE")
+        monkeypatch.setenv("AGENTIZE_BRIDGE_TOKEN", token)
+        assert run_cli(["--url", base_url, "status"]) == 0
+        assert "连接正常" in capsys.readouterr().out
+
+        # 指定其他目标时，使用这次调用显式指定的凭据文件
+        monkeypatch.setenv("AGENTIZE_BRIDGE_URL", "https://other.example")
+        assert run_cli(["status", "--url", base_url, "--token-file", str(token_file)]) == 0
+        assert "连接正常" in capsys.readouterr().out
+
+        # MCP 客户端使用 token_file 端到端调用
+        async def run_mcp():
+            client = HttpClient(base_url, timeout=5, token_file=token_file)
+            commands = await asyncio.to_thread(client.get, "/commands")
+            mcp_srv = mcp_adapter._create_server(client, commands, timeout=5)
+            async with Client(mcp_srv) as mcp_client:
+                result = await mcp_client.call_tool("multiply", {"a": 3, "b": 9})
+                assert json.loads(result.content[0].text) == 27
+
+        asyncio.run(run_mcp())
+    finally:
+        http_server.should_exit = True
+        thread.join(timeout=5)
+        server.close()
+        clear()

@@ -11,9 +11,11 @@ def bridge(monkeypatch):
             self.responses = {}
             self.requests = []
 
-        def connect(self, base_url, timeout):
+        def connect(self, base_url, timeout, *, token=None, token_file=None):
             self.base_url = base_url
             self.timeout = timeout
+            self.token = token
+            self.token_file = token_file
             return self
 
         def _response(self, path):
@@ -31,5 +33,7 @@ def bridge(monkeypatch):
             return self._response(name)
 
     instance = FakeBridge()
+    monkeypatch.delenv("AGENTIZE_BRIDGE_TOKEN", raising=False)
+    monkeypatch.delenv("AGENTIZE_BRIDGE_TOKEN_FILE", raising=False)
     monkeypatch.setattr(cli_commands, "HttpClient", instance.connect)
     return instance

@@ -7,7 +7,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from ..http_client import BINARY_MEDIA_TYPES, HttpClient, HttpClientError
+from ..http_client import (
+    BINARY_MEDIA_TYPES,
+    BRIDGE_URL_ENV,
+    DEFAULT_BRIDGE_URL,
+    TOKEN_ENV,
+    TOKEN_FILE_ENV,
+    HttpClient,
+    HttpClientError,
+    resolve_auth_from_env,
+)
 from .output import CommandDetails, ParameterDetails, Result
 
 _BINARY_ACCEPT = ", ".join(sorted(BINARY_MEDIA_TYPES))
@@ -19,6 +28,7 @@ class _Request:
     url: str
     url_source: str
     explicit_url: str | None
+    token_file: Path | None
     timeout: float
     command: str | None
     arguments: str
@@ -27,8 +37,8 @@ class _Request:
 
 
 class Executor:
-    DEFAULT_URL = "http://127.0.0.1:8765"
-    URL_ENV = "AGENTIZE_BRIDGE_URL"
+    DEFAULT_URL = DEFAULT_BRIDGE_URL
+    URL_ENV = BRIDGE_URL_ENV
     DEFAULT_TIMEOUT = 30
     COMMAND_TIMEOUTS = {"status": 3}
     DEFAULT_ARGUMENTS = "{}"
@@ -52,7 +62,12 @@ class Executor:
         handler = handlers[options.action]
         request = self._resolve(options, is_terminal=is_terminal)
         try:
-            client = HttpClient(request.url, timeout=request.timeout)
+            auth = (
+                {"token_file": request.token_file}
+                if request.token_file is not None
+                else resolve_auth_from_env(request.url)
+            )
+            client = HttpClient(request.url, timeout=request.timeout, **auth)
             return handler(request, client)
         except HttpClientError as exc:
             return self._http_failure(request, exc)
@@ -75,6 +90,7 @@ class Executor:
             url=url,
             url_source=source,
             explicit_url=explicit_url,
+            token_file=getattr(options, "token_file", None),
             timeout=getattr(options, "timeout", default_timeout),
             command=getattr(options, "command", None),
             arguments=getattr(options, "args", self.DEFAULT_ARGUMENTS),
@@ -108,7 +124,7 @@ class Executor:
             if command["name"] == request.command:
                 break
         else:
-            listing = self._invocation("list", url=request.explicit_url)
+            listing = self._invocation("list", url=request.explicit_url, token_file=request.token_file)
             return Result("text", f"找不到命令 {request.command!r}。用 {listing} 查看命令名称。",
                           exit_code=1)
 
@@ -145,6 +161,7 @@ class Executor:
             example = self._invocation(
                 "call",
                 url=request.explicit_url,
+                token_file=request.token_file,
                 command=request.command,
                 arguments=json.dumps(example_args, ensure_ascii=False) if example_args is not None else None,
                 output_file="PATH" if kind == "binary" else None,
@@ -179,14 +196,19 @@ class Executor:
             value = client.call_command(request.command, arguments, timeout=request.timeout, accept=accept)
         except HttpClientError as exc:
             if exc.status_code == 404:
-                listing = self._invocation("list", url=request.explicit_url)
+                listing = self._invocation("list", url=request.explicit_url, token_file=request.token_file)
                 hint = f"用 {listing} 查看命令名称。"
             elif exc.status_code == 406:
                 hint = "用 -o PATH 保存二进制结果。"
                 if request.output_file is not None:
                     hint = "去掉 -o 后接收 JSON 结果。"
             elif exc.status_code == 422:
-                describe = self._invocation("describe", url=request.explicit_url, command=request.command)
+                describe = self._invocation(
+                    "describe",
+                    url=request.explicit_url,
+                    token_file=request.token_file,
+                    command=request.command,
+                )
                 hint = f"用 {describe} 查看参数。"
             elif exc.status_code == 504:
                 hint = f"已开始执行的命令 {request.command!r} 可能仍在运行。"
@@ -225,7 +247,7 @@ class Executor:
         if exc.status_code is None:
             message = f"{request.url} · {exc}"
             if exc.kind == "connection" and request.action != "status":
-                check = self._invocation("status", url=request.url)
+                check = self._invocation("status", url=request.url, token_file=request.token_file)
                 hint = f"可用 {check} 检查连接。"
             return Result("text", message, exit_code=1, hint=hint)
 
@@ -239,6 +261,12 @@ class Executor:
                     fields.append(f"{field}: {item['msg']}" if field else item["msg"])
             detail = "\n".join(fields)
 
+        if exc.status_code == 401 and hint is None:
+            hint = (
+                f"请检查 --token-file，也可将 {TOKEN_ENV} 或 "
+                f"{TOKEN_FILE_ENV} 与 {self.URL_ENV} 一起设置。"
+            )
+
         message = f"HTTP {exc.status_code}"
         if detail:
             message += f" · {detail}"
@@ -251,6 +279,7 @@ class Executor:
             action: str,
             *,
             url: str | None = None,
+            token_file: Path | None = None,
             command: str | None = None,
             arguments: str | None = None,
             output_file: str | None = None,
@@ -258,6 +287,8 @@ class Executor:
         tokens = [self.prog, action]
         if url is not None:
             tokens.extend(["--url", url])
+        if token_file is not None:
+            tokens.extend(["--token-file", str(token_file)])
         if arguments is not None:
             tokens.extend(["-a", arguments])
         if output_file is not None:

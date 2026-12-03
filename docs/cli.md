@@ -44,17 +44,26 @@ azb call export_file -o export.bin
 | 选项 | 默认值 | 说明 |
 | --- | --- | --- |
 | `-u` / `--url` | `http://127.0.0.1:8765` | 显式指定服务地址，优先于环境变量 `AGENTIZE_BRIDGE_URL` |
+| `-T` / `--token-file` | | 客户端本地凭据文件的路径，优先于环境变量 |
 | `-t` / `--timeout` | `status` 为 3 秒，其他命令为 30 秒 | 每次查询的网络等待上限，或 `call` 的服务端等待上限 |
 | `-a` / `--args` | `{}` | `call` 的 JSON 参数 |
 | `-o` / `--output` | | `call` 的二进制结果保存路径 |
 | `-h` / `--help` | | 查看顶层或子命令帮助 |
 | `-v` / `--version` | | 查看 CLI 自身的版本 |
 
-`--url` 与 `--timeout` 可写在子命令前后，重复时取最后一次。
+服务端开启鉴权时，可用 `-T` / `--token-file` 指定当前机器上的凭据文件。也可以通过下列环境变量提供凭据。
+
+- `AGENTIZE_BRIDGE_TOKEN`：直接传入 Bearer Token 字符串（适合跨机使用，优先级更高）
+- `AGENTIZE_BRIDGE_TOKEN_FILE`：指向客户端可读取的凭据文件，如 `bridge-token.json`
+
+环境变量里的凭据只用于 `AGENTIZE_BRIDGE_URL` 指定的地址，省略该变量时用于默认地址。用 `--url` 切换到其他目标时，可以同时用 `-T` / `--token-file` 指定本次凭据。
+
+`--url`、`--token-file` 与 `--timeout` 可写在子命令前后，重复时取最后一次。
 
 ```bash
 azb -u http://127.0.0.1:9000 status
 azb call get_state -u http://127.0.0.1:9000 -t 10
+azb status -u https://bridge.example.com -T ~/private/bridge-token.json
 ```
 
 ## 退出码

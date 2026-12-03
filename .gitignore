@@ -226,3 +226,6 @@ __marimo__/
 # Os Files
 .DS_STORE
 ._
+
+# Local bridge token
+bridge-token.json
