@@ -76,7 +76,7 @@ azb call add -a '{"a": 2, "b": 3}'                             # 5
 | [开发](https://github.com/ewoaoo/agentize-bridge/blob/main/docs/development.md) | 测试、构建与代码结构 |
 
 > [!WARNING]
-> 当前**没有身份验证**，任何能访问端口的人都能调用所有命令。如果没有明确的可信网络，请保持默认的 `127.0.0.1`。详见[安全与限制](https://github.com/ewoaoo/agentize-bridge/blob/main/docs/security.md)。
+> **身份验证默认关闭。** 此时，任何能访问端口的人都能调用已注册的命令。本机使用建议保持默认的 `127.0.0.1`。跨机使用时，请开启鉴权并通过 HTTPS 或加密隧道连接。 [安全与限制](https://github.com/ewoaoo/agentize-bridge/blob/main/docs/security.md)
 
 ## License
 

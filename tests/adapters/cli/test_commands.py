@@ -290,3 +290,50 @@ def test_call_errors_are_actionable_and_keep_stdout_clean(error, expected, bridg
     assert "raw body" not in output.err
     assert output.out == ""
     assert bridge.requests == [("POST", "add", {}, 30)]
+
+
+def test_cli_forwards_auth_env_and_shows_401_hint(bridge, monkeypatch, tmp_path, capsys):
+    token_file = tmp_path / "bridge-token.json"
+    monkeypatch.setenv("AGENTIZE_BRIDGE_URL", "http://app:9000")
+    monkeypatch.setenv("AGENTIZE_BRIDGE_TOKEN_FILE", str(token_file))
+    bridge.responses["/health"] = {"status": "ok"}
+
+    assert cli_app.run_cli(["status"]) == 0
+    assert bridge.token is None
+    assert bridge.token_file == token_file
+
+    # AGENTIZE_BRIDGE_TOKEN 优先于 AGENTIZE_BRIDGE_TOKEN_FILE
+    monkeypatch.setenv("AGENTIZE_BRIDGE_TOKEN", "direct-token-123456")
+    assert cli_app.run_cli(["status"]) == 0
+    assert bridge.token == "direct-token-123456"
+    assert bridge.token_file is None
+
+    assert cli_app.run_cli(["status", "--url", "http://other:9001"]) == 0
+    assert bridge.token is None
+    assert bridge.token_file is None
+
+    remote_token_file = tmp_path / "remote-token.json"
+    assert cli_app.run_cli(["--token-file", str(remote_token_file), "status", "--url", "https://other.example"]) == 0
+    assert bridge.base_url == "https://other.example"
+    assert bridge.token is None
+    assert bridge.token_file == remote_token_file
+
+    # 401 时给出服务端具体原因与环境变量提示
+    capsys.readouterr()
+    bridge.responses["/health"] = HttpClientError("HTTP 401", status_code=401, detail="缺少有效的访问令牌")
+    assert cli_app.run_cli(["status"]) == 1
+    err = capsys.readouterr().err
+    assert "HTTP 401" in err
+    assert "缺少有效的访问令牌" in err
+    assert "--token-file" in err
+    assert "AGENTIZE_BRIDGE_TOKEN" in err
+    assert "AGENTIZE_BRIDGE_TOKEN_FILE" in err
+
+    # 显式传入 --token-file 时，错误建议命令同步保留 --token-file
+    bridge.responses["missing"] = HttpClientError("HTTP 404", status_code=404, detail="找不到命令 missing")
+    assert cli_app.run_cli(
+        ["call", "missing", "--url", "https://other.example", "--token-file", str(remote_token_file)],
+        prog="azb",
+    ) == 1
+    err = capsys.readouterr().err
+    assert f"--token-file {remote_token_file}" in err

@@ -1,19 +1,22 @@
 import asyncio
 import threading
 import time
-
-import uvicorn
 from concurrent.futures import CancelledError, ThreadPoolExecutor
+from datetime import UTC, datetime
+from hmac import compare_digest
 from os import PathLike
 from queue import Empty
 from threading import Thread
 from typing import Any, Mapping
+
+import uvicorn
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse, Response
 
-from .access_log import AccessLogApp, LogMode
+from .access_log import AccessLogApp, LogMode, record_access_detail
 from .accept import DECLARED_MEDIA_TYPES, JSON_MEDIA_TYPE, accepted_media_types
+from .credentials import AuthSetting, DEFAULT_TOKEN_FILE, load_or_create_credential, parse_auth_setting
 from agentize_bridge import __version__
 from agentize_bridge.runtime import CommandQueue, Container, CommandExecutor, CommandNotFoundError, CommandArgumentsError, CommandExecutionError
 from agentize_bridge.core import BinaryResult, Command, snapshot
@@ -45,8 +48,12 @@ class AgentizeServer:
             name: str = "Agentize Bridge",
             *,
             log_mode: LogMode = "simple",
-            log_file: str | PathLike[str] | None = None
+            log_file: str | PathLike[str] | None = None,
+            auth: AuthSetting = False
     ):
+        enabled, ttl = parse_auth_setting(auth)
+        credential = load_or_create_credential(DEFAULT_TOKEN_FILE, ttl) if enabled else None
+
         self.name = name
         self.container = Container()
 
@@ -62,6 +69,8 @@ class AgentizeServer:
         self._closed = False
         self._state_lock = threading.Lock()
 
+        if credential is not None:
+            self._install_token_auth(credential, ttl)
         self._register_routes()
 
     def run_pending(self, limit: int | None = None) -> int:
@@ -242,6 +251,31 @@ class AgentizeServer:
             raise
         except CancelledError as exc:
             raise ServerClosedError("AgentizeServer 已关闭") from exc
+
+    def _install_token_auth(self, credential, ttl) -> None:
+        expected = credential.token.encode("ascii")
+        expires_at = credential.issued_at + ttl if ttl is not None else None
+
+        @self.fastapi_app.middleware("http")
+        async def require_token(request: Request, call_next):
+            detail = "缺少有效的访问令牌"
+            values = request.headers.getlist("authorization")
+
+            if len(values) == 1:
+                scheme, sep, supplied = values[0].partition(" ")
+                if sep and scheme.lower() == "bearer" and compare_digest(
+                    supplied.encode("utf-8"), expected
+                ):
+                    if expires_at is None or datetime.now(UTC) < expires_at:
+                        return await call_next(request)
+                    detail = "访问令牌已过期"
+
+            record_access_detail(request.scope, detail)
+            return JSONResponse(
+                {"detail": detail},
+                status_code=401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
 
     def _install_local_guard(self, host: str, port: int) -> None:
         allowed_hosts = {"127.0.0.1", "localhost", host}

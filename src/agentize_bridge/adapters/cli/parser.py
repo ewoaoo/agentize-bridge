@@ -26,6 +26,10 @@ def _add_connection_options(group, *, action: str | None = None) -> None:
         "-u", "--url", metavar="URL", default=SUPPRESS,
         help=f"Bridge 地址，默认 {Executor.DEFAULT_URL}\n也可设置环境变量 {Executor.URL_ENV}",
     )
+    group.add_argument(
+        "-T", "--token-file", metavar="PATH", type=Path, default=SUPPRESS,
+        help="从指定文件读取本次调用的令牌，优先于环境变量",
+    )
     if action is None:
         timeouts = [f"{name} 默认 {seconds}" for name, seconds in Executor.COMMAND_TIMEOUTS.items()]
         timeouts.append(f"其他命令默认 {Executor.DEFAULT_TIMEOUT}")

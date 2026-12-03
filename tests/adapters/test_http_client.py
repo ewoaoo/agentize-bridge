@@ -313,3 +313,88 @@ def test_call_command_uses_configurable_margin(monkeypatch):
     HttpClient("http://localhost:8765", margin=1).call_command("p", {}, timeout=3)
 
     assert captured["timeout"] == 4
+
+
+def test_http_client_sends_unredirected_bearer_token(monkeypatch):
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["request"] = request
+        return FakeResponse(b'{"status": "ok"}')
+
+    monkeypatch.setattr("agentize_bridge.adapters.http_client.urlopen", fake_urlopen)
+
+    HttpClient("http://localhost:8765", token="secret-token-1234").get("/health")
+
+    request = captured["request"]
+    assert request.unredirected_hdrs["Authorization"] == "Bearer secret-token-1234"
+    assert "Authorization" not in request.headers
+
+
+def test_http_client_hot_reloads_token_file(monkeypatch, tmp_path):
+    sent_headers = []
+
+    def fake_urlopen(request, timeout):
+        sent_headers.append(request.unredirected_hdrs.get("Authorization"))
+        return FakeResponse(b'{"status": "ok"}')
+
+    monkeypatch.setattr("agentize_bridge.adapters.http_client.urlopen", fake_urlopen)
+
+    token_file = tmp_path / "bridge-token.json"
+    token_file.write_text(json.dumps({"token": "first-token-012345"}), encoding="utf-8")
+
+    client = HttpClient("http://localhost:8765", token_file=token_file)
+    client.get("/health")
+
+    token_file.write_text(json.dumps({"token": "second-token-67890"}), encoding="utf-8")
+    client.get("/health")
+
+    assert sent_headers == ["Bearer first-token-012345", "Bearer second-token-67890"]
+
+
+def test_http_client_expands_tilde_in_token_file(monkeypatch, tmp_path):
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["auth"] = request.unredirected_hdrs.get("Authorization")
+        return FakeResponse(b'{"status": "ok"}')
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr("agentize_bridge.adapters.http_client.urlopen", fake_urlopen)
+
+    token_file = tmp_path / "bridge-token.json"
+    token_file.write_text(json.dumps({"token": "home-token-0123456"}), encoding="utf-8")
+
+    HttpClient("http://localhost:8765", token_file="~/bridge-token.json").get("/health")
+
+    assert captured["auth"] == "Bearer home-token-0123456"
+
+
+def test_http_client_auth_validation_errors(tmp_path):
+    token_file = tmp_path / "bridge-token.json"
+    with pytest.raises(ValueError, match="不能同时指定"):
+        HttpClient("http://localhost:8765", token="abc", token_file=token_file)
+
+    with pytest.raises(ValueError, match="可见 ASCII"):
+        HttpClient("http://localhost:8765", token="bad token")
+
+    with pytest.raises(HttpClientError, match="无法读取有效的令牌文件"):
+        HttpClient("http://localhost:8765", token_file=token_file).get("/health")
+
+
+def test_resolve_auth_from_env_precedence(monkeypatch, tmp_path):
+    default_url = http_client.DEFAULT_BRIDGE_URL
+    monkeypatch.delenv("AGENTIZE_BRIDGE_URL", raising=False)
+    monkeypatch.delenv("AGENTIZE_BRIDGE_TOKEN", raising=False)
+    monkeypatch.delenv("AGENTIZE_BRIDGE_TOKEN_FILE", raising=False)
+    assert http_client.resolve_auth_from_env(default_url) == {}
+
+    token_file = tmp_path / "bridge-token.json"
+    monkeypatch.setenv("AGENTIZE_BRIDGE_TOKEN_FILE", str(token_file))
+    assert http_client.resolve_auth_from_env(default_url) == {"token_file": token_file}
+    assert http_client.resolve_auth_from_env("https://other.example") == {}
+
+    monkeypatch.setenv("AGENTIZE_BRIDGE_TOKEN", "direct-token")
+    monkeypatch.setenv("AGENTIZE_BRIDGE_URL", "https://app.example/")
+    assert http_client.resolve_auth_from_env("https://app.example") == {"token": "direct-token"}
+    assert http_client.resolve_auth_from_env(default_url) == {}

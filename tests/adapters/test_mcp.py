@@ -200,6 +200,8 @@ def test_serve_fetches_commands_and_runs_on_stdio(monkeypatch):
     async def fake_stdio_server():
         yield "read-stream", "write-stream"
 
+    monkeypatch.delenv("AGENTIZE_BRIDGE_TOKEN", raising=False)
+    monkeypatch.delenv("AGENTIZE_BRIDGE_TOKEN_FILE", raising=False)
     monkeypatch.setattr(mcp_adapter, "HttpClient", FakeHttpClient)
     monkeypatch.setattr(mcp_adapter, "_create_server", fake_create_server)
     monkeypatch.setattr(mcp_adapter, "stdio_server", fake_stdio_server)
@@ -213,6 +215,98 @@ def test_serve_fetches_commands_and_runs_on_stdio(monkeypatch):
         "commands": ["ping", "reset"],
         "server_timeout": 15,
         "run": ("read-stream", "write-stream", "init-options"),
+    }
+
+
+@pytest.mark.parametrize("matching_url", [True, False])
+def test_serve_forwards_token_env_for_matching_url(monkeypatch, tmp_path, matching_url):
+    captured = {}
+    token_file = tmp_path / "bridge-token.json"
+    monkeypatch.delenv("AGENTIZE_BRIDGE_TOKEN", raising=False)
+    monkeypatch.setenv("AGENTIZE_BRIDGE_TOKEN_FILE", str(token_file))
+    monkeypatch.setenv("AGENTIZE_BRIDGE_URL", "http://localhost:9000" if matching_url else "http://localhost:9001")
+
+    class FakeHttpClient:
+        def __init__(self, base_url, timeout, *, token=None, token_file=None):
+            captured["token"] = token
+            captured["token_file"] = token_file
+
+        def get(self, path):
+            return [{"name": "ping"}]
+
+    class FakeServer:
+        def create_initialization_options(self):
+            return "init-options"
+
+        async def run(self, read_stream, write_stream, options):
+            pass
+
+    @contextlib.asynccontextmanager
+    async def fake_stdio_server():
+        yield "r", "w"
+
+    monkeypatch.setattr(mcp_adapter, "HttpClient", FakeHttpClient)
+    monkeypatch.setattr(mcp_adapter, "_create_server", lambda *_a: FakeServer())
+    monkeypatch.setattr(mcp_adapter, "stdio_server", fake_stdio_server)
+
+    asyncio.run(mcp_adapter._serve("http://localhost:9000", timeout=10))
+    assert captured == {"token": None, "token_file": token_file if matching_url else None}
+
+
+def test_serve_explicit_token_file_overrides_env(monkeypatch, tmp_path):
+    captured = {}
+    explicit_file = tmp_path / "explicit.json"
+    monkeypatch.setenv("AGENTIZE_BRIDGE_TOKEN", "env-token")
+    monkeypatch.setenv("AGENTIZE_BRIDGE_URL", "http://localhost:9001")
+
+    class FakeHttpClient:
+        def __init__(self, base_url, timeout, *, token=None, token_file=None):
+            captured["token"] = token
+            captured["token_file"] = token_file
+
+        def get(self, path):
+            return [{"name": "ping"}]
+
+    class FakeServer:
+        def create_initialization_options(self):
+            return "init-options"
+
+        async def run(self, read_stream, write_stream, options):
+            pass
+
+    @contextlib.asynccontextmanager
+    async def fake_stdio_server():
+        yield "r", "w"
+
+    monkeypatch.setattr(mcp_adapter, "HttpClient", FakeHttpClient)
+    monkeypatch.setattr(mcp_adapter, "_create_server", lambda *_a: FakeServer())
+    monkeypatch.setattr(mcp_adapter, "stdio_server", fake_stdio_server)
+
+    asyncio.run(mcp_adapter._serve("http://localhost:9000", timeout=10, token_file=explicit_file))
+    assert captured == {"token": None, "token_file": explicit_file}
+
+
+def test_main_passes_token_file_to_serve(monkeypatch, tmp_path):
+    captured = {}
+    token_file = tmp_path / "bridge-token.json"
+
+    async def fake_serve(base_url, *, timeout=30, token_file=None):
+        captured["base_url"] = base_url
+        captured["timeout"] = timeout
+        captured["token_file"] = token_file
+
+    monkeypatch.setattr(
+        "sys.argv",
+        ["agentize-bridge-mcp", "--url", "http://localhost:9000", "--token-file", str(token_file)],
+    )
+    monkeypatch.setattr(mcp_adapter, "_serve", fake_serve)
+
+    mcp_adapter.main()
+
+    assert captured == {
+        "base_url": "http://localhost:9000",
+        "timeout": 30,
+        "token_file": token_file,
     }
 
 

@@ -38,7 +38,12 @@
 | 选项 | 默认值 | 说明 |
 | --- | --- | --- |
 | `--url` | `http://127.0.0.1:8765` | 服务地址，也可用环境变量 `AGENTIZE_BRIDGE_URL` |
+| `--token-file` | | 客户端本地凭据文件的路径，优先于环境变量（支持热加载） |
 | `--timeout` | `30` | 单次调用的等待上限（秒） |
+
+服务端开启鉴权时，可在 `args` 中用 `--token-file` 指定凭据文件，或在 MCP 配置的 `env` 中设置 `AGENTIZE_BRIDGE_TOKEN`（直接传令牌字符串，优先）或 `AGENTIZE_BRIDGE_TOKEN_FILE`（指向 `bridge-token.json`，支持热加载，换发令牌后无需重启 MCP 进程）。
+
+使用环境变量凭据连接非默认地址时，在同一份 `env` 配置中用 `AGENTIZE_BRIDGE_URL` 指定凭据对应的服务地址。
 
 ## 行为
 

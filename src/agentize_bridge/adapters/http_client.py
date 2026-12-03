@@ -1,5 +1,8 @@
 import json
+import os
 from http.client import HTTPException, HTTPResponse
+from os import PathLike
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from urllib.parse import quote
@@ -8,6 +11,41 @@ _MARGIN_SECONDS = 5.0
 _MAX_BINARY_BYTES = 16 * 1024 * 1024
 IMAGE_MEDIA_TYPES = frozenset({"image/png", "image/jpeg"})
 BINARY_MEDIA_TYPES = IMAGE_MEDIA_TYPES | {"application/octet-stream"}
+DEFAULT_BRIDGE_URL = "http://127.0.0.1:8765"
+BRIDGE_URL_ENV = "AGENTIZE_BRIDGE_URL"
+TOKEN_ENV = "AGENTIZE_BRIDGE_TOKEN"
+TOKEN_FILE_ENV = "AGENTIZE_BRIDGE_TOKEN_FILE"
+
+
+def _is_valid_token(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and bool(value)
+        and value.isascii()
+        and all(ch.isprintable() and not ch.isspace() for ch in value)
+    )
+
+
+def resolve_auth_from_env(base_url: str) -> dict[str, str | Path]:
+    """读取为当前目标配置的凭据，令牌字符串优先于令牌文件。"""
+    configured_url = os.environ.get(BRIDGE_URL_ENV, DEFAULT_BRIDGE_URL)
+    if base_url.rstrip("/") != configured_url.rstrip("/"):
+        return {}
+    if token := os.environ.get(TOKEN_ENV):
+        return {"token": token}
+    if token_file := os.environ.get(TOKEN_FILE_ENV):
+        return {"token_file": Path(token_file).expanduser()}
+    return {}
+
+
+def _read_token_file(path: Path) -> str:
+    try:
+        token = json.loads(path.read_text(encoding="utf-8"))["token"]
+        if _is_valid_token(token):
+            return token
+    except (OSError, KeyError, TypeError, ValueError):
+        pass
+    raise HttpClientError(f"无法读取有效的令牌文件 {path}")
 
 
 class HttpClientError(Exception):
@@ -56,10 +94,24 @@ def _read_binary_response(response: HTTPResponse) -> bytes:
 
 
 class HttpClient:
-    def __init__(self, base_url: str, timeout: float = 30, margin: float = _MARGIN_SECONDS):
+    def __init__(
+            self,
+            base_url: str,
+            timeout: float = 30,
+            margin: float = _MARGIN_SECONDS,
+            *,
+            token: str | None = None,
+            token_file: str | PathLike[str] | None = None,
+    ):
+        if token is not None and token_file is not None:
+            raise ValueError("token 和 token_file 不能同时指定")
+        if token is not None and not _is_valid_token(token):
+            raise ValueError("token 必须是非空、无空白字符的可见 ASCII 字符串")
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.margin = margin
+        self._token = token
+        self._token_file = Path(token_file).expanduser() if token_file is not None else None
 
     def request(
             self,
@@ -77,6 +129,9 @@ class HttpClient:
         headers = {"Content-Type": "application/json"}
         if accept is not None:
             headers["Accept"] = accept
+        bearer = self._token
+        if bearer is None and self._token_file is not None:
+            bearer = _read_token_file(self._token_file)
 
         try:
             request = Request(
@@ -85,6 +140,8 @@ class HttpClient:
                 headers=headers,
                 method=method
             )
+            if bearer is not None:
+                request.add_unredirected_header("Authorization", f"Bearer {bearer}")
             with urlopen(request, timeout=socket_timeout) as response:
                 if allow_binary:
                     media_type = response.headers.get_content_type()
