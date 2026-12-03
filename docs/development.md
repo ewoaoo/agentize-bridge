@@ -13,8 +13,12 @@ uv run pytest --cov=agentize_bridge               # 同时统计覆盖率
 uv run pytest tests/server/test_access_log.py     # 单独运行访问日志测试
 uv run pytest --ignore=tests/test_integration.py  # 运行无需监听端口的测试
 uv run python examples/demo.py                    # 启动示例应用
-uv build                                          # 构建发行包
+uv build                                          # 在本地构建发行包
 ```
+
+## 持续集成
+
+指向 `main` 的 PR 和推送到 `main` 的提交会触发 GitHub Actions。CI 分别用 Python 3.11 和 3.14 执行 `uv run --locked pytest -q`。在本地也可以运行这条命令，使用锁定依赖执行同一套测试。 [CI 工作流](../.github/workflows/ci.yml)
 
 ## 代码结构
 
