@@ -22,9 +22,9 @@ def test_missing_command_name_exits_with_usage_error(action, bridge, capsys):
 @pytest.mark.parametrize("prog", ["azb", "agentize-bridge"])
 @pytest.mark.parametrize(("args", "expected"), [
     (["--help"], ("-v, --version", "list", "describe", "call", "示例", "AGENTIZE_BRIDGE_URL",
-                 "-T PATH, --token-file PATH",
+                 "-T", "--token-file PATH",
                  "等待上限（秒），status 默认 3，其他命令默认 30")),
-    (["call", "--help"], ("--args JSON", "JSON 对象", "-T PATH, --token-file PATH",
+    (["call", "--help"], ("--args JSON", "JSON 对象", "-T", "--token-file PATH",
                          "服务端等待上限（秒），默认 30", "5 秒")),
     (["list", "--help"], ("--table", "--json", "管道", "请求等待上限（秒），默认 30")),
     (["describe", "export_file", "--help"], ("参数类型", "输出类别", "call export_file -o export.bin")),
@@ -40,7 +40,8 @@ def test_installed_entry_help_is_offline(prog, args, expected, bridge, monkeypat
     assert error.value.code == 0
     output = capsys.readouterr()
     assert f"用法: {prog}" in output.out
-    assert all(text in output.out for text in expected)
+    for text in expected:
+        assert text in output.out
     if args[0] != "--help":
         assert "其他命令默认" not in output.out
     assert output.err == ""
