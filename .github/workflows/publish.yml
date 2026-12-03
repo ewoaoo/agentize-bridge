@@ -1,0 +1,41 @@
+name: Publish to PyPI
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event.release.prerelease == false
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.1
+        with:
+          python-version: "3.11"
+      - name: Verify release version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          expected_tag="v$(uv version --short)"
+          if [ "$RELEASE_TAG" != "$expected_tag" ]; then
+            printf 'Expected release tag %s, got %s\n' "$expected_tag" "$RELEASE_TAG" >&2
+            exit 1
+          fi
+      - name: Build wheel and sdist
+        run: uv build --no-sources
+      - name: Publish to PyPI
+        run: uv publish --trusted-publishing always
