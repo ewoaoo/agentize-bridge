@@ -19,9 +19,9 @@ dependencies = [
 ]
 
 [project.scripts]
-agentize-bridge = "agentize_bridge.adapters.cli:main"
-azb = "agentize_bridge.adapters.cli:main"
-agentize-bridge-mcp = "agentize_bridge.adapters.mcp_server:main"
+agentize-bridge = "agentize_bridge._adapters.cli.app:main"
+azb = "agentize_bridge._adapters.cli.app:main"
+agentize-bridge-mcp = "agentize_bridge._adapters.mcp_server:main"
 
 [dependency-groups]
 dev = [

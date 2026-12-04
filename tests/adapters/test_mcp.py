@@ -5,8 +5,8 @@ import json
 import pytest
 from mcp import Client, MCPError
 
-from agentize_bridge.adapters import mcp_server as mcp_adapter
-from agentize_bridge.adapters.http_client import HttpClientError
+from agentize_bridge._adapters import mcp_server as mcp_adapter
+from agentize_bridge._adapters.http_client import HttpClientError
 
 
 class FakeClient:

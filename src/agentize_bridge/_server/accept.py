@@ -1,6 +1,6 @@
 from urllib.request import parse_http_list
 
-from ..core.result import BINARY_MEDIA_TYPES
+from .._core.result import BINARY_MEDIA_TYPES
 
 JSON_MEDIA_TYPE = "application/json"
 DECLARED_MEDIA_TYPES = {

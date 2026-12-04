@@ -9,11 +9,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from agentize_bridge.core.registry import clear, command, snapshot
-from agentize_bridge.server import bridge as bridge_module
-from agentize_bridge.server import credentials as credentials_module
-from agentize_bridge.server.bridge import AgentizeServer
-from agentize_bridge.server.credentials import (
+from agentize_bridge._core.registry import clear, command, snapshot
+from agentize_bridge._server import bridge as bridge_module
+from agentize_bridge._server import credentials as credentials_module
+from agentize_bridge._server.bridge import AgentizeServer
+from agentize_bridge._server.credentials import (
     DEFAULT_TOKEN_TTL,
     load_or_create_credential,
     parse_auth_setting,

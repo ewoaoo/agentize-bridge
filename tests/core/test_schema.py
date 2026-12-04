@@ -9,7 +9,7 @@ import pytest
 from pydantic import BaseModel, Field, ValidationError
 from pydantic.errors import PydanticUserError
 
-from agentize_bridge.core.schema import _clean, build_args_model, input_schema
+from agentize_bridge._core.schema import _clean, build_args_model, input_schema
 
 
 # -------------------- 辅助 --------------------

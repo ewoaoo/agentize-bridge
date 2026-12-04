@@ -22,16 +22,18 @@ uv build                                          # 在本地构建发行包
 
 ## 代码结构
 
-源码位于 `src/agentize_bridge/`。`tests/` 按源码目录划分为 `core/`、`runtime/`、`server/` 和 `adapters/`。跨层集成测试位于 `tests/test_integration.py`。
+Python 集成从 `agentize_bridge` 导入公开对象 `AgentizeServer`、`BinaryResult` 和 `command`。顶层入口位于 `src/agentize_bridge/__init__.py`。内部实现按下图分层，包内使用相对导入直接引用实现模块。
+
+`tests/` 按对应职责划分为 `core/`、`runtime/`、`server/` 和 `adapters/`。跨层集成测试位于 `tests/test_integration.py`。
 
 CLI 测试位于 `tests/adapters/cli/`，按入口、参数解析、命令执行和输出格式组织。
 
 ```mermaid
 flowchart TD
-    adapters["adapters/<br/>CLI、MCP、HTTP 客户端"]
-    server["server/<br/>HTTP 服务、调度、访问日志"]
-    runtime["runtime/<br/>命令执行、实例容器、主线程队列"]
-    core["core/<br/>命令定义、注册、参数 Schema"]
+    adapters["_adapters/<br/>CLI、MCP、HTTP 客户端"]
+    server["_server/<br/>HTTP 服务、调度、访问日志"]
+    runtime["_runtime/<br/>命令执行、实例容器、主线程队列"]
+    core["_core/<br/>命令定义、注册、参数 Schema"]
 
     adapters -->|通过 HTTP 调用| server
     server -->|读取命令注册快照| core
@@ -41,18 +43,18 @@ flowchart TD
 
 | 文件 | 职责 |
 | --- | --- |
-| [`core/command.py`](../src/agentize_bridge/core/command.py) | 创建命令并从返回注解推断输出类别 |
-| [`core/registry.py`](../src/agentize_bridge/core/registry.py) | 提供 `@command()` 装饰器，维护命令注册表 |
-| [`core/result.py`](../src/agentize_bridge/core/result.py) | 定义命令的二进制返回类型 `BinaryResult` |
-| [`core/schema.py`](../src/agentize_bridge/core/schema.py) | 从函数注解生成参数模型和 JSON Schema |
-| [`runtime/executor.py`](../src/agentize_bridge/runtime/executor.py) | 校验参数、绑定实例并执行单条命令 |
-| [`runtime/container.py`](../src/agentize_bridge/runtime/container.py) | 注册和查找宿主实例 |
-| [`runtime/queues.py`](../src/agentize_bridge/runtime/queues.py) | 管理等待主线程处理的命令请求 |
-| [`runtime/util.py`](../src/agentize_bridge/runtime/util.py) | 识别未绑定的实例方法及其所属类 |
-| [`server/bridge.py`](../src/agentize_bridge/server/bridge.py) | 提供 `AgentizeServer`，管理 HTTP 路由、线程分流、超时和服务启停 |
-| [`server/accept.py`](../src/agentize_bridge/server/accept.py) | 协商命令响应的媒体类型 |
-| [`server/access_log.py`](../src/agentize_bridge/server/access_log.py) | 在 ASGI 入口记录 HTTP 访问日志 |
-| [`adapters/http_client.py`](../src/agentize_bridge/adapters/http_client.py) | 提供 CLI 和 MCP 共用的 HTTP 客户端 |
+| [`_core/command.py`](../src/agentize_bridge/_core/command.py) | 创建命令并从返回注解推断输出类别 |
+| [`_core/registry.py`](../src/agentize_bridge/_core/registry.py) | 提供 `@command()` 装饰器，维护命令注册表 |
+| [`_core/result.py`](../src/agentize_bridge/_core/result.py) | 定义命令的二进制返回类型 `BinaryResult` |
+| [`_core/schema.py`](../src/agentize_bridge/_core/schema.py) | 从函数注解生成参数模型和 JSON Schema |
+| [`_runtime/executor.py`](../src/agentize_bridge/_runtime/executor.py) | 校验参数、绑定实例并执行单条命令 |
+| [`_runtime/container.py`](../src/agentize_bridge/_runtime/container.py) | 注册和查找宿主实例 |
+| [`_runtime/queues.py`](../src/agentize_bridge/_runtime/queues.py) | 管理等待主线程处理的命令请求 |
+| [`_runtime/util.py`](../src/agentize_bridge/_runtime/util.py) | 识别未绑定的实例方法及其所属类 |
+| [`_server/bridge.py`](../src/agentize_bridge/_server/bridge.py) | 提供 `AgentizeServer`，管理 HTTP 路由、线程分流、超时和服务启停 |
+| [`_server/accept.py`](../src/agentize_bridge/_server/accept.py) | 协商命令响应的媒体类型 |
+| [`_server/access_log.py`](../src/agentize_bridge/_server/access_log.py) | 在 ASGI 入口记录 HTTP 访问日志 |
+| [`_adapters/http_client.py`](../src/agentize_bridge/_adapters/http_client.py) | 提供 CLI 和 MCP 共用的 HTTP 客户端 |
 
 ## 设计要点
 

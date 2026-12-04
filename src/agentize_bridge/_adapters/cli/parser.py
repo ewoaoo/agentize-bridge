@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Iterable
 from unicodedata import combining, east_asian_width
 
-from ... import __version__
+from ...__version__ import __version__
 from .commands import Executor
 
 

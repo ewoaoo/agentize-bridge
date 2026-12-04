@@ -3,8 +3,8 @@ import sys
 
 import pytest
 
-from agentize_bridge.adapters.cli import app as cli_app
-from agentize_bridge.adapters.cli import commands as cli_commands
+from agentize_bridge._adapters.cli import app as cli_app
+from agentize_bridge._adapters.cli import commands as cli_commands
 
 
 def test_list_prints_commands(monkeypatch, capsys):

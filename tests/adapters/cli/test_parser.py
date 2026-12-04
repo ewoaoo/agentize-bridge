@@ -3,8 +3,7 @@ from unicodedata import combining, east_asian_width
 
 import pytest
 
-from agentize_bridge.adapters import cli
-from agentize_bridge.adapters.cli import app as cli_app
+from agentize_bridge._adapters.cli import app as cli_app
 
 
 @pytest.mark.parametrize("action", ["describe", "call"])
@@ -35,7 +34,7 @@ def test_installed_entry_help_is_offline(prog, args, expected, bridge, monkeypat
     monkeypatch.setattr(sys, "argv", [f"/bin/{prog}", *args])
 
     with pytest.raises(SystemExit) as error:
-        cli.main()
+        cli_app.main()
 
     assert error.value.code == 0
     output = capsys.readouterr()

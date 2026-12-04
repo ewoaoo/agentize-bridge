@@ -1,7 +1,7 @@
 import pytest
 
-from agentize_bridge.adapters.cli import commands as cli_commands
-from agentize_bridge.adapters.http_client import HttpClientError
+from agentize_bridge._adapters.cli import commands as cli_commands
+from agentize_bridge._adapters.http_client import HttpClientError
 
 
 @pytest.fixture

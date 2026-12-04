@@ -5,8 +5,8 @@ from urllib.error import HTTPError, URLError
 
 import pytest
 
-from agentize_bridge.adapters import http_client
-from agentize_bridge.adapters.http_client import HttpClient, HttpClientError
+from agentize_bridge._adapters import http_client
+from agentize_bridge._adapters.http_client import HttpClient, HttpClientError
 
 
 class FakeResponse:
@@ -41,7 +41,7 @@ def test_get_builds_request(monkeypatch):
         return FakeResponse(b'{"status": "ok"}')
 
     monkeypatch.setattr(
-        "agentize_bridge.adapters.http_client.urlopen",
+        "agentize_bridge._adapters.http_client.urlopen",
         fake_urlopen,
     )
 
@@ -63,7 +63,7 @@ def test_post_sends_json_body(monkeypatch):
         return FakeResponse(b'{"result": 42}')
 
     monkeypatch.setattr(
-        "agentize_bridge.adapters.http_client.urlopen",
+        "agentize_bridge._adapters.http_client.urlopen",
         fake_urlopen,
     )
 
@@ -85,7 +85,7 @@ def test_request_without_body_sends_no_data(monkeypatch):
         return FakeResponse(b'{"status": "ok"}')
 
     monkeypatch.setattr(
-        "agentize_bridge.adapters.http_client.urlopen",
+        "agentize_bridge._adapters.http_client.urlopen",
         fake_urlopen,
     )
 
@@ -96,7 +96,7 @@ def test_request_without_body_sends_no_data(monkeypatch):
 
 def test_request_returns_none_for_empty_response(monkeypatch):
     monkeypatch.setattr(
-        "agentize_bridge.adapters.http_client.urlopen",
+        "agentize_bridge._adapters.http_client.urlopen",
         lambda request, timeout: FakeResponse(b""),
     )
 
@@ -107,7 +107,7 @@ def test_request_returns_none_for_empty_response(monkeypatch):
 
 def test_request_parses_json_response(monkeypatch):
     monkeypatch.setattr(
-        "agentize_bridge.adapters.http_client.urlopen",
+        "agentize_bridge._adapters.http_client.urlopen",
         lambda request, timeout: FakeResponse(
             '{"message": "你好"}'.encode("utf-8")
         ),
@@ -120,7 +120,7 @@ def test_request_parses_json_response(monkeypatch):
 
 def test_request_rejects_invalid_json_response(monkeypatch):
     monkeypatch.setattr(
-        "agentize_bridge.adapters.http_client.urlopen",
+        "agentize_bridge._adapters.http_client.urlopen",
         lambda request, timeout: FakeResponse(b"not json"),
     )
 
@@ -141,7 +141,7 @@ def test_http_error_is_wrapped(monkeypatch):
         )
 
     monkeypatch.setattr(
-        "agentize_bridge.adapters.http_client.urlopen",
+        "agentize_bridge._adapters.http_client.urlopen",
         fake_urlopen,
     )
 
@@ -157,7 +157,7 @@ def test_http_error_is_wrapped(monkeypatch):
 
 def test_url_error_is_wrapped(monkeypatch):
     monkeypatch.setattr(
-        "agentize_bridge.adapters.http_client.urlopen",
+        "agentize_bridge._adapters.http_client.urlopen",
         lambda request, timeout: (_ for _ in ()).throw(
             URLError("connection refused")
         ),
@@ -176,7 +176,7 @@ def test_socket_timeout_overflow_is_wrapped(monkeypatch):
     def fake_urlopen(request, timeout):
         raise OverflowError("timestamp out of range for platform time_t")
 
-    monkeypatch.setattr("agentize_bridge.adapters.http_client.urlopen", fake_urlopen)
+    monkeypatch.setattr("agentize_bridge._adapters.http_client.urlopen", fake_urlopen)
 
     with pytest.raises(HttpClientError, match="超时值超出客户端可用范围"):
         HttpClient("http://localhost:8765").call_command("process", {}, timeout=1e100)
@@ -191,7 +191,7 @@ def test_call_command_encodes_command_name(monkeypatch):
         return FakeResponse(b'{"result": "ok"}')
 
     monkeypatch.setattr(
-        "agentize_bridge.adapters.http_client.urlopen",
+        "agentize_bridge._adapters.http_client.urlopen",
         fake_urlopen,
     )
 
@@ -254,7 +254,7 @@ def test_call_command_passes_timeout_and_adds_margin_to_socket(monkeypatch):
         return FakeResponse(b'{"result": "ok"}')
 
     monkeypatch.setattr(
-        "agentize_bridge.adapters.http_client.urlopen",
+        "agentize_bridge._adapters.http_client.urlopen",
         fake_urlopen,
     )
 
@@ -285,7 +285,7 @@ def test_call_command_margin_only_affects_socket_not_query(monkeypatch):
         return FakeResponse(b'{"result": "ok"}')
 
     monkeypatch.setattr(
-        "agentize_bridge.adapters.http_client.urlopen",
+        "agentize_bridge._adapters.http_client.urlopen",
         fake_urlopen,
     )
 
@@ -306,7 +306,7 @@ def test_call_command_uses_configurable_margin(monkeypatch):
         return FakeResponse(b'{"result": "ok"}')
 
     monkeypatch.setattr(
-        "agentize_bridge.adapters.http_client.urlopen",
+        "agentize_bridge._adapters.http_client.urlopen",
         fake_urlopen,
     )
 
@@ -322,7 +322,7 @@ def test_http_client_sends_unredirected_bearer_token(monkeypatch):
         captured["request"] = request
         return FakeResponse(b'{"status": "ok"}')
 
-    monkeypatch.setattr("agentize_bridge.adapters.http_client.urlopen", fake_urlopen)
+    monkeypatch.setattr("agentize_bridge._adapters.http_client.urlopen", fake_urlopen)
 
     HttpClient("http://localhost:8765", token="secret-token-1234").get("/health")
 
@@ -338,7 +338,7 @@ def test_http_client_hot_reloads_token_file(monkeypatch, tmp_path):
         sent_headers.append(request.unredirected_hdrs.get("Authorization"))
         return FakeResponse(b'{"status": "ok"}')
 
-    monkeypatch.setattr("agentize_bridge.adapters.http_client.urlopen", fake_urlopen)
+    monkeypatch.setattr("agentize_bridge._adapters.http_client.urlopen", fake_urlopen)
 
     token_file = tmp_path / "bridge-token.json"
     token_file.write_text(json.dumps({"token": "first-token-012345"}), encoding="utf-8")
@@ -360,7 +360,7 @@ def test_http_client_expands_tilde_in_token_file(monkeypatch, tmp_path):
         return FakeResponse(b'{"status": "ok"}')
 
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setattr("agentize_bridge.adapters.http_client.urlopen", fake_urlopen)
+    monkeypatch.setattr("agentize_bridge._adapters.http_client.urlopen", fake_urlopen)
 
     token_file = tmp_path / "bridge-token.json"
     token_file.write_text(json.dumps({"token": "home-token-0123456"}), encoding="utf-8")
