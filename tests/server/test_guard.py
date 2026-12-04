@@ -5,8 +5,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from agentize_bridge.core.registry import command, snapshot, clear
-from agentize_bridge.server.bridge import AgentizeServer
+from agentize_bridge._core.registry import command, snapshot, clear
+from agentize_bridge._server.bridge import AgentizeServer
 
 HOST = "127.0.0.1"
 PORT = 8765

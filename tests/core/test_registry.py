@@ -1,6 +1,6 @@
 import pytest
 
-from agentize_bridge.core.registry import command, snapshot, clear
+from agentize_bridge._core.registry import command, snapshot, clear
 
 
 @pytest.fixture(autouse=True)

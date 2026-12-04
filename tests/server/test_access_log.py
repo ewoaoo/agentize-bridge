@@ -9,9 +9,9 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response
 from fastapi.testclient import TestClient
 
-from agentize_bridge.server.access_log import AccessLogApp
-from agentize_bridge.core.command import create_command
-from agentize_bridge.server.bridge import AgentizeServer
+from agentize_bridge._server.access_log import AccessLogApp
+from agentize_bridge._core.command import create_command
+from agentize_bridge._server.bridge import AgentizeServer
 
 
 @pytest.mark.parametrize("mode", ["simple", "full"])

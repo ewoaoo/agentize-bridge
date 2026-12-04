@@ -14,12 +14,21 @@ from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse, Response
 
-from .access_log import AccessLogApp, LogMode, record_access_detail
+from .._core.command import Command
+from .._core.registry import snapshot
+from .._core.result import BinaryResult
+from .._runtime.container import Container
+from .._runtime.executor import (
+    CommandArgumentsError,
+    CommandExecutionError,
+    CommandExecutor,
+    CommandNotFoundError,
+)
+from .._runtime.queues import CommandQueue
+from ..__version__ import __version__
 from .accept import DECLARED_MEDIA_TYPES, JSON_MEDIA_TYPE, accepted_media_types
+from .access_log import AccessLogApp, LogMode, record_access_detail
 from .credentials import AuthSetting, DEFAULT_TOKEN_FILE, load_or_create_credential, parse_auth_setting
-from agentize_bridge import __version__
-from agentize_bridge.runtime import CommandQueue, Container, CommandExecutor, CommandNotFoundError, CommandArgumentsError, CommandExecutionError
-from agentize_bridge.core import BinaryResult, Command, snapshot
 
 
 class ServerClosedError(RuntimeError):

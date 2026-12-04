@@ -7,12 +7,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agentize_bridge import BinaryResult
-from agentize_bridge.server.bridge import AgentizeServer, ServerClosedError
-from agentize_bridge.runtime.executor import (
+from agentize_bridge._server.bridge import AgentizeServer, ServerClosedError
+from agentize_bridge._runtime.executor import (
     CommandExecutionError,
     CommandNotFoundError,
 )
-from agentize_bridge.core.registry import command, snapshot, clear
+from agentize_bridge._core.registry import command, snapshot, clear
 
 
 @pytest.fixture(autouse=True)

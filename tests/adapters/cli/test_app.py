@@ -3,9 +3,8 @@ import sys
 import pytest
 
 from agentize_bridge import __version__
-from agentize_bridge.adapters import cli
-from agentize_bridge.adapters.cli import app as cli_app
-from agentize_bridge.adapters.cli import commands as cli_commands
+from agentize_bridge._adapters.cli import app as cli_app
+from agentize_bridge._adapters.cli import commands as cli_commands
 
 
 def test_empty_invocation_displays_help_and_exits_successfully(bridge, capsys):
@@ -22,7 +21,7 @@ def test_empty_invocation_displays_help_and_exits_successfully(bridge, capsys):
 def test_main_returns_run_cli_exit_code(monkeypatch):
     monkeypatch.setattr(cli_app, "run_cli", lambda *, prog: 7)
 
-    assert cli.main() == 7
+    assert cli_app.main() == 7
 
 
 @pytest.mark.parametrize("prog", ["azb", "agentize-bridge"])
@@ -35,7 +34,7 @@ def test_version_option_uses_the_entry_name_without_http(prog, flag, monkeypatch
     monkeypatch.setattr(sys, "argv", [f"/bin/{prog}", flag])
 
     with pytest.raises(SystemExit) as error:
-        cli.main()
+        cli_app.main()
 
     assert error.value.code == 0
     output = capsys.readouterr()

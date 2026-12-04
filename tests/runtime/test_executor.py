@@ -3,9 +3,9 @@ from typing import Any
 
 import pytest
 
-from agentize_bridge.core.command import create_command
-from agentize_bridge.runtime.container import Container
-from agentize_bridge.runtime.executor import (
+from agentize_bridge._core.command import create_command
+from agentize_bridge._runtime.container import Container
+from agentize_bridge._runtime.executor import (
     CommandArgumentsError,
     CommandExecutionError,
     CommandExecutor,

@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from agentize_bridge.adapters.cli import app as cli_app
-from agentize_bridge.adapters.cli import commands as cli_commands
-from agentize_bridge.adapters.http_client import HttpClientError
+from agentize_bridge._adapters.cli import app as cli_app
+from agentize_bridge._adapters.cli import commands as cli_commands
+from agentize_bridge._adapters.http_client import HttpClientError
 
 
 def test_list_uses_custom_url_and_timeout(monkeypatch):

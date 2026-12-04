@@ -1,5 +1,5 @@
 import pytest
-from agentize_bridge.runtime.util import get_instance_class_name
+from agentize_bridge._runtime.util import get_instance_class_name
 
 
 def module_level_func(): pass

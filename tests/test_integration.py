@@ -11,11 +11,11 @@ from pydantic import BaseModel, PositiveInt
 
 from mcp import Client, StdioServerParameters
 from agentize_bridge import BinaryResult
-from agentize_bridge.server.bridge import AgentizeServer
-from agentize_bridge.core.registry import command, snapshot, clear
-from agentize_bridge.adapters.http_client import HttpClient
-from agentize_bridge.adapters.cli.app import run_cli
-from agentize_bridge.adapters import mcp_server as mcp_adapter
+from agentize_bridge._server.bridge import AgentizeServer
+from agentize_bridge._core.registry import command, snapshot, clear
+from agentize_bridge._adapters.http_client import HttpClient
+from agentize_bridge._adapters.cli.app import run_cli
+from agentize_bridge._adapters import mcp_server as mcp_adapter
 
 
 _TEST_PNG = b64decode(

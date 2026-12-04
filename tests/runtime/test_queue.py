@@ -2,8 +2,8 @@ import pytest
 from concurrent.futures import Future
 from queue import Empty
 
-from agentize_bridge.core.command import CommandRequest
-from agentize_bridge.runtime.queues import CommandQueue
+from agentize_bridge._core.command import CommandRequest
+from agentize_bridge._runtime.queues import CommandQueue
 
 
 def test_submit_returns_future():

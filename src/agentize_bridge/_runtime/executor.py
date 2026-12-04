@@ -5,9 +5,9 @@ from typing import Any, Mapping, cast
 
 from pydantic import ValidationError
 
+from .._core.command import Command
 from .container import Container
 from .util import get_instance_class_name
-from agentize_bridge.core import Command
 
 
 class CommandNotFoundError(LookupError):

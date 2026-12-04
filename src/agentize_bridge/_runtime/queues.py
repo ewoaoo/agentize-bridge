@@ -4,7 +4,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from agentize_bridge.core import CommandRequest
+from .._core.command import CommandRequest
 
 
 class CommandQueue:

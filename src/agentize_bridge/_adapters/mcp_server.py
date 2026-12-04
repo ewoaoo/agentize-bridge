@@ -18,7 +18,7 @@ from mcp.types import (
     Tool
 )
 
-from .. import __version__
+from ..__version__ import __version__
 from .http_client import (
     BRIDGE_URL_ENV,
     DEFAULT_BRIDGE_URL,
