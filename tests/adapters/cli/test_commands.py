@@ -1,4 +1,6 @@
 import json
+import shlex
+from pathlib import Path
 
 import pytest
 
@@ -292,8 +294,9 @@ def test_call_errors_are_actionable_and_keep_stdout_clean(error, expected, bridg
     assert bridge.requests == [("POST", "add", {}, 30)]
 
 
-def test_cli_forwards_auth_env_and_shows_401_hint(bridge, monkeypatch, tmp_path, capsys):
-    token_file = tmp_path / "bridge-token.json"
+def test_cli_forwards_auth_env_and_shows_401_hint(bridge, monkeypatch, capsys):
+    credentials_dir = Path("test credentials")
+    token_file = credentials_dir / "bridge-token.json"
     monkeypatch.setenv("AGENTIZE_BRIDGE_URL", "http://app:9000")
     monkeypatch.setenv("AGENTIZE_BRIDGE_TOKEN_FILE", str(token_file))
     bridge.responses["/health"] = {"status": "ok"}
@@ -312,7 +315,7 @@ def test_cli_forwards_auth_env_and_shows_401_hint(bridge, monkeypatch, tmp_path,
     assert bridge.token is None
     assert bridge.token_file is None
 
-    remote_token_file = tmp_path / "remote-token.json"
+    remote_token_file = credentials_dir / "remote-token.json"
     assert cli_app.run_cli(["--token-file", str(remote_token_file), "status", "--url", "https://other.example"]) == 0
     assert bridge.base_url == "https://other.example"
     assert bridge.token is None
@@ -335,5 +338,9 @@ def test_cli_forwards_auth_env_and_shows_401_hint(bridge, monkeypatch, tmp_path,
         ["call", "missing", "--url", "https://other.example", "--token-file", str(remote_token_file)],
         prog="azb",
     ) == 1
-    err = capsys.readouterr().err
-    assert f"--token-file {remote_token_file}" in err
+    hint = capsys.readouterr().err.splitlines()[-1]
+    assert hint.startswith("用 ") and hint.endswith(" 查看命令名称。")
+    command = hint.removeprefix("用 ").removesuffix(" 查看命令名称。")
+    assert shlex.split(command) == [
+        "azb", "list", "--url", "https://other.example", "--token-file", str(remote_token_file),
+    ]

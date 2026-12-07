@@ -1,6 +1,8 @@
 import json
 from email.message import Message
 from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.error import HTTPError, URLError
 
 import pytest
@@ -352,20 +354,22 @@ def test_http_client_hot_reloads_token_file(monkeypatch, tmp_path):
     assert sent_headers == ["Bearer first-token-012345", "Bearer second-token-67890"]
 
 
-def test_http_client_expands_tilde_in_token_file(monkeypatch, tmp_path):
+def test_http_client_expands_tilde_in_token_file(monkeypatch):
     captured = {}
 
     def fake_urlopen(request, timeout):
         captured["auth"] = request.unredirected_hdrs.get("Authorization")
         return FakeResponse(b'{"status": "ok"}')
 
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setattr("agentize_bridge._adapters.http_client.urlopen", fake_urlopen)
+    with TemporaryDirectory() as home, monkeypatch.context() as patch:
+        patch.setenv("HOME", home)
+        patch.setenv("USERPROFILE", home)
+        patch.setattr("agentize_bridge._adapters.http_client.urlopen", fake_urlopen)
 
-    token_file = tmp_path / "bridge-token.json"
-    token_file.write_text(json.dumps({"token": "home-token-0123456"}), encoding="utf-8")
+        token_file = Path(home) / "bridge-token.json"
+        token_file.write_text(json.dumps({"token": "home-token-0123456"}), encoding="utf-8")
 
-    HttpClient("http://localhost:8765", token_file="~/bridge-token.json").get("/health")
+        HttpClient("http://localhost:8765", token_file="~/bridge-token.json").get("/health")
 
     assert captured["auth"] == "Bearer home-token-0123456"
 
