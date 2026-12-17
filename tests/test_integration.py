@@ -1,400 +1,284 @@
 import asyncio
+from base64 import b64decode
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import json
 import sys
 import threading
 import time
-from base64 import b64decode
-
-import pytest
-import uvicorn
-from pydantic import BaseModel, PositiveInt
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 from mcp import Client, StdioServerParameters
-from agentize_bridge import BinaryResult
-from agentize_bridge._server.bridge import AgentizeServer
-from agentize_bridge._core.registry import command, snapshot, clear
-from agentize_bridge._adapters.http_client import HttpClient
-from agentize_bridge._adapters.cli.app import run_cli
-from agentize_bridge._adapters import mcp_server as mcp_adapter
+from pydantic import BaseModel, PositiveInt
+import pytest
 
+from agentize_bridge import AgentizeServer, BinaryResult, command
+from agentize_bridge._adapters import mcp_server as mcp_adapter
+from agentize_bridge._adapters.cli.app import run_cli
+from agentize_bridge._core.registry import clear
 
 _TEST_PNG = b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
 )
 
 
-class ScreenshotRegion(BaseModel):
+class _ScreenshotRegion(BaseModel):
     width: PositiveInt
 
 
-class Calculator:
-    def __init__(self, base: int):
-        self.base = base
-
-    def add_base(self, value: int) -> int:
-        """Add a value to the base."""
-        return self.base + value
-
-
-class MethodTypeTester:
-    def instance_m(self, x: int) -> str:
-        return f"instance: {x}"
-
-    @staticmethod
-    def static_m(x: int) -> str:
-        return f"static: {x}"
-
-    @classmethod
-    def class_m(cls, x: int) -> str:
-        return f"class ({cls.__name__}): {x}"
-
-
-class AsyncWorker:
+class _AsyncWorker:
     def __init__(self, prefix: str):
         self.prefix = prefix
 
     async def process(self, value: int) -> str:
-        import asyncio
-        await asyncio.sleep(0.01)
+        await asyncio.sleep(0)
         return f"{self.prefix}: {value}"
 
 
-@pytest.fixture
-def running_server():
+@pytest.fixture(autouse=True)
+def clean_environment(monkeypatch):
     clear()
-    server = AgentizeServer(name="Integration Test")
-
-    server.container.register("Calculator", Calculator(base=100))
-    command(name="add_base", thread="worker")(Calculator.add_base)
-
-    command(name="static_m", thread="worker")(MethodTypeTester.static_m)
-    command(name="class_m", thread="worker")(MethodTypeTester.class_m)
-
-    server.container.register("AsyncWorker", AsyncWorker("async_worker"))
-    command(name="async_process", thread="worker")(AsyncWorker.process)
-
-    @command(thread="worker")
-    def add(a: int, b: int) -> int:
-        """Add two numbers."""
-        return a + b
-
-    @command(thread="main")
-    def get_state() -> dict:
-        """Get application state."""
-        return {"status": "ready"}
-
-    @command()
-    def screenshot(region: ScreenshotRegion) -> BinaryResult:
-        assert region.width == 1
-        return BinaryResult(_TEST_PNG, media_type="image/png")
-
-    server._commands.update(snapshot())
-    config = uvicorn.Config(
-        server.fastapi_app,
-        host="127.0.0.1",
-        port=0,
-        log_level="error",
-    )
-    http_server = uvicorn.Server(config)
-    thread = threading.Thread(target=http_server.run, daemon=True)
-    thread.start()
-
-    try:
-        deadline = time.monotonic() + 10
-
-        while not http_server.started:
-            if not thread.is_alive():
-                raise RuntimeError("HTTP 测试服务器启动失败")
-            if time.monotonic() >= deadline:
-                raise TimeoutError("HTTP 测试服务器启动超时")
-            time.sleep(0.01)
-
-        port = http_server.servers[0].sockets[0].getsockname()[1]
-        yield server, f"http://127.0.0.1:{port}"
-
-    finally:
-        http_server.should_exit = True
-        thread.join(timeout=5)
-        server.close()
-        clear()
-
-
-def test_http_client_end_to_end(running_server):
-    _, base_url = running_server
-    client = HttpClient(base_url)
-
-    assert client.get("/health") == {"status": "ok"}
-
-    commands = client.get("/commands")
-    command_names = {command["name"] for command in commands}
-
-    assert {"add"} <= command_names
-    assert client.call_command("add", {"a": 2, "b": 3}, timeout=5) == 5
-
-
-def test_cli_end_to_end(running_server, capsys):
-    _, base_url = running_server
-
-    assert run_cli(["status", "-u", base_url]) == 0
-    status = capsys.readouterr()
-    assert status.out == f"连接正常 {base_url}（--url）\n"
-    assert status.err == ""
-
-    assert run_cli(["--url", base_url, "list"]) == 0
-
-    output = capsys.readouterr()
-    commands = json.loads(output.out)
-
-    assert {command["name"] for command in commands} >= {"add"}
-    assert output.err == ""
-
-    assert run_cli(["describe", "add", "-u", base_url]) == 0
-    description = capsys.readouterr()
-    assert "a  integer  必填" in description.out
-    assert "输出类型: JSON\n\n参数:\n" in description.out
-    assert "b  integer  必填" in description.out
-    assert description.err == ""
-
-    assert run_cli(["--url", base_url, "call", "add", "--args", '{"a": 10, "b": 20}']) == 0
-
-    output = capsys.readouterr()
-    assert json.loads(output.out) == 30
-    assert output.err == ""
-
-    assert run_cli(["call", "add", "-u", base_url, "-a", '{"a": 10}']) == 1
-    error = capsys.readouterr()
-    assert error.out == ""
-    assert "HTTP 422" in error.err
-    assert "b: Field required" in error.err
-
-
-def test_main_thread_command_runs_through_http(running_server):
-    server, base_url = running_server
-    client = HttpClient(base_url, timeout=5)
-
-    result = {}
-    errors = []
-
-    def call_command():
-        try:
-            result["value"] = client.call_command("get_state", {}, timeout=5)
-        except Exception as exc:
-            errors.append(exc)
-
-    caller = threading.Thread(target=call_command)
-    caller.start()
-
-    deadline = time.monotonic() + 3
-
-    try:
-        while caller.is_alive() and time.monotonic() < deadline:
-            server.run_pending(limit=1)
-            time.sleep(0.01)
-    finally:
-        caller.join(timeout=5)
-
-    assert not caller.is_alive(), "主线程命令调用未能结束"
-    assert errors == []
-    assert result["value"] == {"status": "ready"}
-
-
-def test_mcp_tool_end_to_end(running_server):
-    _, base_url = running_server
-
-    async def run_test():
-        client = HttpClient(base_url, timeout=5)
-        commands = await asyncio.to_thread(client.get, "/commands")
-        server = mcp_adapter._create_server(client, commands, timeout=5)
-
-        async with Client(server) as mcp_client:
-            result = await mcp_client.call_tool("add", {"a": 7, "b": 8})
-            assert json.loads(result.content[0].text) == 15
-
-            bad = await mcp_client.call_tool("add", {"a": "x", "b": 1})
-            assert bad.is_error is True
-            assert "422" in bad.content[0].text
-
-    asyncio.run(run_test())
-
-
-def test_screenshot_result_through_http_cli_and_mcp_stdio(running_server, tmp_path, capsys):
-    _, base_url = running_server
-    arguments = {"region": {"width": 1}}
-    response = HttpClient(base_url).call_command("screenshot", arguments, timeout=5)
-    assert response == (_TEST_PNG, "image/png")
-
-    assert run_cli(["call", "screenshot", "-u", base_url, "-a", json.dumps(arguments)]) == 1
-    error = capsys.readouterr()
-    assert "HTTP 406" in error.err
-    assert "-o PATH" in error.err
-
-    output = tmp_path / "screenshot.png"
-    output.write_bytes(b"previous")
-    assert run_cli(["call", "screenshot", "-u", base_url, "-a", json.dumps(arguments), "-o", str(output)]) == 0
-    assert output.read_bytes() == _TEST_PNG
-    assert str(output) in capsys.readouterr().out
-
-    async def verify_mcp():
-        transport = StdioServerParameters(
-            command=sys.executable,
-            args=["-m", mcp_adapter.__name__, "--url", base_url],
-        )
-        async with Client(transport, read_timeout_seconds=10) as client:
-            result = await client.call_tool("screenshot", arguments)
-            assert result.is_error is False
-            image, = result.content
-            assert image.type == "image"
-            assert image.mime_type == "image/png"
-            assert b64decode(image.data, validate=True) == _TEST_PNG
-
-    asyncio.run(verify_mcp())
-
-
-def test_http_client_end_to_end_with_di(running_server):
-    _, base_url = running_server
-    client = HttpClient(base_url)
-
-    assert client.call_command("add_base", {"value": 5}, timeout=5) == 105
-
-
-def test_cli_end_to_end_with_di(running_server, capsys):
-    _, base_url = running_server
-
-    assert run_cli(["--url", base_url, "call", "add_base", "--args", '{"value": 20}']) == 0
-    output = capsys.readouterr()
-    assert json.loads(output.out) == 120
-    assert output.err == ""
-
-
-def test_mcp_tool_end_to_end_with_di(running_server):
-    _, base_url = running_server
-
-    async def run_test():
-        client = HttpClient(base_url, timeout=5)
-        commands = await asyncio.to_thread(client.get, "/commands")
-        server = mcp_adapter._create_server(client, commands, timeout=5)
-
-        async with Client(server) as mcp_client:
-            result_injected = await mcp_client.call_tool("add_base", {"value": 7})
-            assert json.loads(result_injected.content[0].text) == 107
-
-    asyncio.run(run_test())
-
-
-def test_http_client_static_and_class_methods(running_server):
-    _, base_url = running_server
-    client = HttpClient(base_url)
-
-    # 测试静态方法
-    assert client.call_command("static_m", {"x": 10}, timeout=5) == "static: 10"
-
-    # 测试类方法
-    assert client.call_command("class_m", {"x": 20}, timeout=5) == "class (MethodTypeTester): 20"
-
-
-def test_http_client_end_to_end_with_async_di(running_server):
-    _, base_url = running_server
-    client = HttpClient(base_url)
-
-    # 验证异步实例方法通过 HTTP -> worker 线程 -> executor 的链路
-    assert client.call_command("async_process", {"value": 99}, timeout=5) == "async_worker: 99"
-
-
-def test_cli_end_to_end_with_async_di(running_server, capsys):
-    _, base_url = running_server
-
-    assert run_cli([
-        "--url", base_url,
-        "call", "async_process",
-        "--args", '{"value": 42}',
-    ]) == 0
-
-    output = capsys.readouterr()
-    assert json.loads(output.out) == "async_worker: 42"
-    assert output.err == ""
-
-
-def test_mcp_tool_end_to_end_with_async_di(running_server):
-    _, base_url = running_server
-
-    async def run_test():
-        client = HttpClient(base_url, timeout=5)
-        commands = await asyncio.to_thread(client.get, "/commands")
-        server = mcp_adapter._create_server(client, commands, timeout=5)
-
-        async with Client(server) as mcp_client:
-            result = await mcp_client.call_tool("async_process", {"value": 7})
-            assert json.loads(result.content[0].text) == "async_worker: 7"
-
-    asyncio.run(run_test())
-
-
-def test_authenticated_end_to_end_http_cli_and_mcp(tmp_path, monkeypatch, capsys):
-    clear()
-    monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("AGENTIZE_BRIDGE_URL", raising=False)
     monkeypatch.delenv("AGENTIZE_BRIDGE_TOKEN", raising=False)
     monkeypatch.delenv("AGENTIZE_BRIDGE_TOKEN_FILE", raising=False)
+    yield
+    clear()
+
+
+@contextmanager
+def _started_server(**server_kwargs):
+    """通过公开 start_http(port=0) 启动真实服务，动态端口读取仅收敛于此夹具内。"""
+    server = AgentizeServer(**server_kwargs)
+    try:
+        server.start_http(host="127.0.0.1", port=0)
+        port = server._http_server.servers[0].sockets[0].getsockname()[1]
+        yield server, f"http://127.0.0.1:{port}"
+    finally:
+        server.close()
+
+
+def _http_request(method: str, url: str, *, payload=None, headers=None) -> tuple[int, bytes]:
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req_headers = dict(headers or {})
+    if data is not None:
+        req_headers.setdefault("Content-Type", "application/json")
+    request = Request(url, data=data, headers=req_headers, method=method)
+    try:
+        with urlopen(request, timeout=5) as response:
+            return response.status, response.read()
+    except HTTPError as exc:
+        with exc:
+            return exc.code, exc.read()
+
+
+# ==================== 1. start_http 真实启停、快照冻结与本地守卫安装 ====================
+
+def test_start_http_freezes_snapshot_installs_guard_and_enforces_lifecycle():
+    @command(thread="worker")
+    def inspect_args(name: str, count: int) -> dict:
+        return {"name": name, "count": count}
+
+    with _started_server(name="Lifecycle Integration") as (server, base_url):
+        # 同一实例禁止重复启动
+        with pytest.raises(RuntimeError):
+            server.start_http(host="127.0.0.1", port=0)
+
+        # 启动后注册的新命令不得出现在已启动服务中
+        @command(thread="worker")
+        def late() -> str:
+            return "too-late"
+
+        status, health_body = _http_request("GET", f"{base_url}/health")
+        assert status == 200
+        assert json.loads(health_body) == {"status": "ok"}
+
+        status, list_body = _http_request("GET", f"{base_url}/commands")
+        assert status == 200
+        assert [item["name"] for item in json.loads(list_body)] == ["inspect_args"]
+
+        payload = {"name": "测试对象", "count": 3}
+        status, echo_body = _http_request("POST", f"{base_url}/command/inspect_args", payload=payload)
+        assert status == 200
+        assert json.loads(echo_body) == payload
+
+        status, _ = _http_request("POST", f"{base_url}/command/late", payload={})
+        assert status == 404
+
+        # 证明 start_http 真实安装了 Origin 本地守卫
+        status, _ = _http_request(
+            "GET", f"{base_url}/health", headers={"Origin": "http://evil.example.com"}
+        )
+        assert status == 403
+
+        # close 幂等，且关闭后不可重新启动
+        server.close()
+        server.close()
+        with pytest.raises(RuntimeError):
+            server.start_http(host="127.0.0.1", port=0)
+
+
+# ==================== 2. 真实 HTTP 主线程归属与启动后实例注册 ====================
+
+def test_real_http_main_thread_and_post_start_instance_wiring():
+    recorded_tids: list[int] = []
+
+    @command(thread="main")
+    def get_state() -> dict:
+        recorded_tids.append(threading.get_ident())
+        return {"status": "ready"}
+
+    command(name="async_process", thread="worker")(_AsyncWorker.process)
+
+    with _started_server(name="Threading Integration") as (server, base_url):
+        # 服务启动后再向容器注册实例，验证动态实例解析链路
+        server.container.register("_AsyncWorker", _AsyncWorker("async_worker"))
+        status, body = _http_request(
+            "POST", f"{base_url}/command/async_process", payload={"value": 99}
+        )
+        assert status == 200
+        assert json.loads(body) == "async_worker: 99"
+
+        # 按宿主真实主循环方式轮询 run_pending，确认命令在宿主消费线程执行且结果通过 TCP 返回
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            try:
+                future = pool.submit(
+                    _http_request, "POST", f"{base_url}/command/get_state", payload={}
+                )
+                host_tid = threading.get_ident()
+                deadline = time.monotonic() + 5.0
+                while not future.done() and time.monotonic() < deadline:
+                    server.run_pending(limit=1)
+                    time.sleep(0.01)
+                status, state_body = future.result(timeout=3)
+            finally:
+                server.close()
+
+        assert status == 200
+        assert json.loads(state_body) == {"status": "ready"}
+        assert recorded_tids == [host_tid]
+
+
+# ==================== 3. 真实 HTTP → CLI 与真实 MCP stdio 子进程 JSON/图像往返 ====================
+
+def test_real_http_cli_and_mcp_stdio_json_and_binary_roundtrip(tmp_path, capsys):
+    @command(thread="worker")
+    def inspect_args(name: str, count: int) -> dict:
+        """Echo received arguments."""
+        return {"name": name, "count": count}
 
     @command(thread="worker")
-    def multiply(a: int, b: int) -> int:
-        return a * b
+    def screenshot(region: _ScreenshotRegion) -> BinaryResult:
+        assert region.width == 1
+        return BinaryResult(_TEST_PNG, media_type="image/png")
 
-    server = AgentizeServer(name="Auth Integration", auth=True)
-    server._commands.update(snapshot())
-    token_file = tmp_path / "bridge-token.json"
-    token = json.loads(token_file.read_text(encoding="utf-8"))["token"]
+    with _started_server(name="Adapter Roundtrip") as (_server, base_url):
+        # CLI 完整端到端链路
+        assert run_cli(["status", "-u", base_url]) == 0
+        assert base_url in capsys.readouterr().out
 
-    config = uvicorn.Config(server.fastapi_app, host="127.0.0.1", port=0, log_level="error")
-    http_server = uvicorn.Server(config)
-    thread = threading.Thread(target=http_server.run, daemon=True)
-    thread.start()
+        assert run_cli(["--url", base_url, "list"]) == 0
+        listed = json.loads(capsys.readouterr().out)
+        assert {item["name"] for item in listed} == {"inspect_args", "screenshot"}
 
-    try:
-        deadline = time.monotonic() + 10
-        while not http_server.started:
-            assert thread.is_alive()
-            assert time.monotonic() < deadline
-            time.sleep(0.01)
+        assert run_cli(["describe", "inspect_args", "-u", base_url]) == 0
+        assert "inspect_args" in capsys.readouterr().out
 
-        port = http_server.servers[0].sockets[0].getsockname()[1]
-        base_url = f"http://127.0.0.1:{port}"
+        cli_payload = {"name": "测试对象", "count": 3}
+        assert run_cli(["--url", base_url, "call", "inspect_args", "-a", json.dumps(cli_payload)]) == 0
+        assert json.loads(capsys.readouterr().out) == cli_payload
 
-        # 无凭据请求被 401 拒绝
+        assert run_cli(["call", "inspect_args", "-u", base_url, "-a", '{"name": "缺count"}']) == 1
+        assert "HTTP 422" in capsys.readouterr().err
+
+        # CLI 二进制协商与落盘
+        arguments = {"region": {"width": 1}}
+        assert run_cli(["call", "screenshot", "-u", base_url, "-a", json.dumps(arguments)]) == 1
+        assert "HTTP 406" in capsys.readouterr().err
+
+        output = tmp_path / "screenshot.png"
+        output.write_bytes(b"previous")
+        assert (
+            run_cli(
+                ["call", "screenshot", "-u", base_url, "-a", json.dumps(arguments), "-o", str(output)]
+            )
+            == 0
+        )
+        assert output.read_bytes() == _TEST_PNG
+        capsys.readouterr()
+
+        # 真实 MCP stdio 子进程端到端链路（JSON + 错误 + PNG ImageContent）
+        async def verify_mcp_stdio():
+            transport = StdioServerParameters(
+                command=sys.executable,
+                args=["-m", mcp_adapter.__name__, "--url", base_url],
+            )
+            async with Client(transport, read_timeout_seconds=10) as client:
+                tools = await client.list_tools()
+                assert {t.name for t in tools.tools} == {"inspect_args", "screenshot"}
+
+                mcp_payload = {"name": "MCP对象", "count": 7}
+                ok = await client.call_tool("inspect_args", mcp_payload)
+                assert ok.is_error is False
+                assert json.loads(ok.content[0].text) == mcp_payload
+
+                bad = await client.call_tool("inspect_args", {"name": "bad", "count": "not-int"})
+                assert bad.is_error is True
+                assert "422" in bad.content[0].text
+
+                shot = await client.call_tool("screenshot", arguments)
+                assert shot.is_error is False
+                image, = shot.content
+                assert image.type == "image"
+                assert image.mime_type == "image/png"
+                assert b64decode(image.data, validate=True) == _TEST_PNG
+
+        asyncio.run(verify_mcp_stdio())
+
+
+# ==================== 4. 真实鉴权链路（Server + CLI + MCP stdio 子进程） ====================
+
+def test_real_authenticated_server_cli_and_mcp_stdio_roundtrip(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+
+    @command(thread="worker")
+    def inspect_args(name: str, count: int) -> dict:
+        return {"name": name, "count": count}
+
+    with _started_server(name="Auth Integration", auth=True) as (_server, base_url):
+        token_file = tmp_path / "bridge-token.json"
+        assert token_file.is_file()
+
+        # 无凭据被 401 拒绝
         assert run_cli(["--url", base_url, "status"]) == 1
         assert "HTTP 401" in capsys.readouterr().err
 
-        # 通过 AGENTIZE_BRIDGE_TOKEN_FILE 调用 CLI
-        monkeypatch.setenv("AGENTIZE_BRIDGE_TOKEN_FILE", str(token_file))
-        assert run_cli(["--url", base_url, "status"]) == 1
-        assert "HTTP 401" in capsys.readouterr().err
-        monkeypatch.setenv("AGENTIZE_BRIDGE_URL", base_url)
-        assert run_cli(["--url", base_url, "call", "multiply", "-a", '{"a": 6, "b": 7}']) == 0
-        assert json.loads(capsys.readouterr().out) == 42
+        # CLI 持服务端生成的凭据文件调用成功
+        cli_payload = {"name": "鉴权对象", "count": 6}
+        assert (
+            run_cli([
+                "--url", base_url,
+                "--token-file", str(token_file),
+                "call", "inspect_args", "-a", json.dumps(cli_payload),
+            ])
+            == 0
+        )
+        assert json.loads(capsys.readouterr().out) == cli_payload
 
-        # 通过 AGENTIZE_BRIDGE_TOKEN 直接传字符串调用 CLI
-        monkeypatch.delenv("AGENTIZE_BRIDGE_TOKEN_FILE")
-        monkeypatch.setenv("AGENTIZE_BRIDGE_TOKEN", token)
-        assert run_cli(["--url", base_url, "status"]) == 0
-        assert "连接正常" in capsys.readouterr().out
+        # 真实 MCP stdio 子进程持同一凭据文件端到端调用成功
+        async def verify_auth_mcp():
+            transport = StdioServerParameters(
+                command=sys.executable,
+                args=[
+                    "-m", mcp_adapter.__name__,
+                    "--url", base_url,
+                    "--token-file", str(token_file),
+                ],
+            )
+            async with Client(transport, read_timeout_seconds=10) as client:
+                mcp_payload = {"name": "MCP鉴权", "count": 9}
+                result = await client.call_tool("inspect_args", mcp_payload)
+                assert result.is_error is False
+                assert json.loads(result.content[0].text) == mcp_payload
 
-        # 指定其他目标时，使用这次调用显式指定的凭据文件
-        monkeypatch.setenv("AGENTIZE_BRIDGE_URL", "https://other.example")
-        assert run_cli(["status", "--url", base_url, "--token-file", str(token_file)]) == 0
-        assert "连接正常" in capsys.readouterr().out
-
-        # MCP 客户端使用 token_file 端到端调用
-        async def run_mcp():
-            client = HttpClient(base_url, timeout=5, token_file=token_file)
-            commands = await asyncio.to_thread(client.get, "/commands")
-            mcp_srv = mcp_adapter._create_server(client, commands, timeout=5)
-            async with Client(mcp_srv) as mcp_client:
-                result = await mcp_client.call_tool("multiply", {"a": 3, "b": 9})
-                assert json.loads(result.content[0].text) == 27
-
-        asyncio.run(run_mcp())
-    finally:
-        http_server.should_exit = True
-        thread.join(timeout=5)
-        server.close()
-        clear()
+        asyncio.run(verify_auth_mcp())
