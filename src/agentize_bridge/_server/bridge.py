@@ -221,6 +221,10 @@ class AgentizeServer:
             except CommandArgumentsError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
             except CommandExecutionError as exc:
+                record_access_detail(
+                    request.scope,
+                    exc.__cause__ if exc.__cause__ is not None else exc,
+                )
                 raise HTTPException(status_code=500, detail=str(exc)) from exc
             except TimeoutError as exc:
                 raise HTTPException(status_code=504, detail=f"command {name!r} timed out") from exc

@@ -103,6 +103,30 @@ def test_command_500_preserves_client_text_and_logs_original_exception(capsys, s
     assert "cannot write output" in line
 
 
+def test_plain_http_500_with_cause_respects_http_detail(capsys):
+    app = FastAPI()
+    logged_app = AccessLogApp(app)
+
+    @app.get("/export")
+    def export():
+        try:
+            raise OSError("storage-internal")
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail="export unavailable") from exc
+
+    with TestClient(logged_app) as client:
+        response = client.get("/export")
+
+    assert response.status_code == 500
+    assert response.json() == {"detail": "export unavailable"}
+    line, = capsys.readouterr().out.splitlines()
+    assert line.startswith("ERROR:")
+    _assert_has_access_record_fields(line, "GET", "/export", 500)
+    assert "export unavailable" in line
+    assert "OSError" not in line
+    assert "storage-internal" not in line
+
+
 @pytest.mark.parametrize("diagnostic_fails", [False, True])
 def test_access_log_failure_keeps_http_response_intact(diagnostic_fails, caplog, monkeypatch):
     app = FastAPI()
