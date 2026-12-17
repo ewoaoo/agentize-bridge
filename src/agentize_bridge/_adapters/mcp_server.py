@@ -110,8 +110,7 @@ def main() -> None:
     )
     parser.add_argument("--timeout", type=float, default=30, help="command timeout in seconds")
     options = parser.parse_args()
-    serve_kwargs = {"token_file": options.token_file} if options.token_file is not None else {}
-    asyncio.run(_serve(options.url, timeout=options.timeout, **serve_kwargs))
+    asyncio.run(_serve(options.url, timeout=options.timeout, token_file=options.token_file))
 
 
 if __name__ == "__main__":

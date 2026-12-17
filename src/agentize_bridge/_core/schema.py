@@ -6,11 +6,6 @@ from pydantic import BaseModel, create_model, ConfigDict
 _DATA_KEYS = ("default", "enum", "const", "examples")
 
 
-def build_args_model(fn: Callable[..., Any]) -> type[BaseModel]:
-    model, _ = build_args_model_and_return_type(fn)
-    return model
-
-
 def build_args_model_and_return_type(fn: Callable[..., Any]) -> tuple[type[BaseModel], Any]:
     signature = inspect.signature(fn)
     hints = get_type_hints(fn, include_extras=True)

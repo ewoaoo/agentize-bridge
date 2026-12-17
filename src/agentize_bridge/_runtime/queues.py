@@ -26,9 +26,3 @@ class CommandQueue:
 
     def task_done(self) -> None:
         self._queue.task_done()
-
-    def empty(self) -> bool:
-        return self._queue.empty()
-
-    def qsize(self) -> int:
-        return self._queue.qsize()
