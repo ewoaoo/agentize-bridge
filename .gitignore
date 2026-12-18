@@ -225,7 +225,11 @@ __marimo__/
 
 # Os Files
 .DS_STORE
-._
+._*
+Icon?
 
 # Local bridge token
 bridge-token.json
+
+# Local Markdown notes and agent instructions
+*.local.md

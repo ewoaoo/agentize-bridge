@@ -25,7 +25,7 @@ _ACCESS_DETAIL = "agentize_bridge.access_detail"
 
 
 def record_access_detail(scope: Scope, detail: object) -> None:
-    """供内部中间件写入访问日志详情（仅在 AccessLogApp 已激活时生效）。"""
+    """供内部中间件和路由写入访问日志详情（仅在 AccessLogApp 已激活时生效）。"""
     state = scope.get("state")
     if isinstance(state, dict) and _ACCESS_LOGGER in state:
         state[_ACCESS_DETAIL] = detail
@@ -132,15 +132,10 @@ class AccessLogApp:
         return logger
 
     async def _handle_http_error(self, request: Request, exc: HTTPException) -> Response:
-        """ 记录 HTTP 异常的业务详情，由原有异常处理器生成响应 """
-        state = request.scope.get("state", {})
-        if _ACCESS_LOGGER in state:
-            detail = exc.detail
-            if exc.status_code == 500 and isinstance(detail, str) and exc.__cause__ is not None:
-                # 命令路由将 CommandExecutionError 包装为 HTTPException，前者保留原始异常。
-                cause = exc.__cause__
-                detail = cause.__cause__ if cause.__cause__ is not None else cause
-            state[_ACCESS_DETAIL] = detail
+        """ 为未显式提供详情的 HTTP 异常兜底记录详情，由原有异常处理器生成响应 """
+        state = request.scope.get("state")
+        if isinstance(state, dict) and _ACCESS_LOGGER in state:
+            state.setdefault(_ACCESS_DETAIL, exc.detail)
 
         handler = self._http_error_handler
         if inspect.iscoroutinefunction(handler):

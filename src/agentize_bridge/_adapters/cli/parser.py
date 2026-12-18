@@ -6,7 +6,19 @@ from typing import Iterable
 from unicodedata import combining, east_asian_width
 
 from ...__version__ import __version__
+from ..bridge_client import (
+    BRIDGE_URL_ENV,
+    DEFAULT_BRIDGE_URL,
+    DEFAULT_TIMEOUT,
+    HEALTH_TIMEOUT,
+)
 from .commands import Executor
+
+_ACTION_TIMEOUTS = {"status": HEALTH_TIMEOUT}
+
+
+def _default_timeout(action: str) -> int:
+    return _ACTION_TIMEOUTS.get(action, DEFAULT_TIMEOUT)
 
 
 def _positive_seconds(value: str) -> float:
@@ -24,19 +36,19 @@ def _add_connection_options(group, *, action: str | None = None) -> None:
     # 子命令未传此选项时，保留顶层解析出的值。
     group.add_argument(
         "-u", "--url", metavar="URL", default=SUPPRESS,
-        help=f"Bridge 地址，默认 {Executor.DEFAULT_URL}\n也可设置环境变量 {Executor.URL_ENV}",
+        help=f"Bridge 地址，默认 {DEFAULT_BRIDGE_URL}\n也可设置环境变量 {BRIDGE_URL_ENV}",
     )
     group.add_argument(
         "-T", "--token-file", metavar="PATH", type=Path, default=SUPPRESS,
         help="从指定文件读取本次调用的令牌，优先于环境变量",
     )
     if action is None:
-        timeouts = [f"{name} 默认 {seconds}" for name, seconds in Executor.COMMAND_TIMEOUTS.items()]
-        timeouts.append(f"其他命令默认 {Executor.DEFAULT_TIMEOUT}")
+        timeouts = [f"{name} 默认 {seconds}" for name, seconds in _ACTION_TIMEOUTS.items()]
+        timeouts.append(f"其他命令默认 {DEFAULT_TIMEOUT}")
         timeout_help = "等待上限（秒），" + "，".join(timeouts)
     else:
         label = {"status": "探测等待上限", "call": "服务端等待上限"}.get(action, "请求等待上限")
-        timeout_help = f"{label}（秒），默认 {Executor.default_timeout(action)}"
+        timeout_help = f"{label}（秒），默认 {_default_timeout(action)}"
 
     group.add_argument(
         "-t", "--timeout", metavar="SEC", type=_positive_seconds, default=SUPPRESS,
