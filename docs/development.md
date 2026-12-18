@@ -24,7 +24,7 @@ uv build                                                # 在本地构建发行�
 
 测试按业务契约组织，预期来自命令声明、文档和宿主可观察的行为。例如，[主线程调度测试](../tests/server/test_scheduling_contract.py)会确认命令入队后仍在等待，直到宿主调用 `run_pending()`，并记录命令实际执行的线程。
 
-`tests/` 下的 `core/`、`runtime/`、`server/` 和 `adapters/` 分别验证各层契约。CLI 和 MCP 测试在 HTTP 边界检查请求和响应处理。[集成测试](../tests/test_integration.py)启动真实 HTTP 服务，通过 CLI 和 MCP 子进程调用宿主命令。
+`tests/` 下的 `core/`、`runtime/`、`server/` 和 `adapters/` 分别验证各层契约。`BridgeClient`、CLI 和 MCP 测试在 HTTP 边界检查请求和响应处理。[集成测试](../tests/test_integration.py)启动真实 HTTP 服务，通过 CLI 和 MCP 子进程调用宿主命令。
 
 ## 代码结构
 

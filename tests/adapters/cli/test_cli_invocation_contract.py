@@ -117,6 +117,5 @@ def test_connection_options_work_before_and_after_subcommand_and_last_wins(
     req, = wire.requests
     assert req.base_url == "http://last:8765"
     assert float(req.query["timeout"][0]) == pytest.approx(2.0)
-    assert req.socket_timeout is not None and req.socket_timeout > 2.0
     assert req.headers.get("authorization") == "Bearer last-token-654321"
     assert req.json_body == {"a": 2, "b": 3}

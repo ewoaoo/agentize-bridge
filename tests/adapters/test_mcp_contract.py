@@ -73,7 +73,6 @@ def test_mcp_call_tool_forwards_arguments_timeout_and_serializes_json_and_null(w
     call1, call2 = wire.requests[1], wire.requests[2]
     assert call1.json_body == {"color": "red", "threshold": 0.5}
     assert float(call1.query["timeout"][0]) == pytest.approx(12.0)
-    assert call1.socket_timeout is not None and call1.socket_timeout > 12.0
     assert call2.json_body == {}
 
 
@@ -154,9 +153,9 @@ def test_mcp_unknown_tool_raises_protocol_error(wire, run_mcp):
         run_mcp([], lambda session: session.call_tool("missing", {}))
 
 
-# ==================== 5. 启动配置、凭据作用域优先级与会话内热加载 ====================
+# ==================== 5. 启动配置透传与会话内令牌热加载 ====================
 
-def test_mcp_respects_env_url_auth_scope_and_explicit_token_file_hot_reload(
+def test_mcp_wires_startup_config_and_hot_reloads_token_in_session(
     wire, tmp_path, monkeypatch, run_mcp
 ):
     env_token_file = tmp_path / "env-token.json"
@@ -167,7 +166,7 @@ def test_mcp_respects_env_url_auth_scope_and_explicit_token_file_hot_reload(
     wire.on("GET", "/commands", wire.json([{"name": "ping"}]))
     wire.on("POST", "/command/ping", wire.json("pong"))
 
-    # 1. 省略 --url 时使用 AGENTIZE_BRIDGE_URL，并附带同目标的环境凭据文件
+    # 1. 省略 --url 时，走环境变量 AGENTIZE_BRIDGE_URL 及对应凭据
     monkeypatch.setenv("AGENTIZE_BRIDGE_URL", "http://env-app:9001")
     monkeypatch.setenv("AGENTIZE_BRIDGE_TOKEN_FILE", str(env_token_file))
 
@@ -175,14 +174,7 @@ def test_mcp_respects_env_url_auth_scope_and_explicit_token_file_hot_reload(
     assert wire.requests[-1].base_url == "http://env-app:9001"
     assert wire.requests[-1].headers.get("authorization") == "Bearer env-file-token-123"
 
-    # 2. --url 切换到非匹配目标时，不泄露环境变量凭据
-    wire.requests.clear()
-    run_mcp(["--url", "http://other:9002"], lambda session: session.list_tools())
-    assert wire.requests[-1].base_url == "http://other:9002"
-    assert "authorization" not in wire.requests[-1].headers
-
-    # 3. 同一目标 URL 下，显式 --token-file 优先于环境变量 AGENTIZE_BRIDGE_TOKEN，且会话内支持轮换热加载
-    monkeypatch.setenv("AGENTIZE_BRIDGE_TOKEN", "env-direct-token")
+    # 2. 显式 --url 与 --token-file 覆盖环境配置，且同一会话内复用客户端并支持令牌轮换
     wire.requests.clear()
 
     async def verify_hot_reload(session):
@@ -191,9 +183,10 @@ def test_mcp_respects_env_url_auth_scope_and_explicit_token_file_hot_reload(
         await session.call_tool("ping", {})
 
     run_mcp(
-        ["--url", "http://env-app:9001", "--token-file", str(explicit_file)],
+        ["--url", "http://other:9002", "--token-file", str(explicit_file)],
         verify_hot_reload,
     )
+    assert wire.requests[-1].base_url == "http://other:9002"
     assert [r.headers.get("authorization") for r in wire.requests] == [
         "Bearer explicit-v1-12345",  # GET /commands
         "Bearer explicit-v1-12345",  # 首次 call_tool

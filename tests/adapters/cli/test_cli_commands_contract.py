@@ -7,96 +7,22 @@ import pytest
 
 from agentize_bridge._adapters.cli import app as cli_app
 
-_MAX_CLI_BINARY_BYTES = 16 * 1024 * 1024
 
+# ==================== 1. 默认连接与 status 显式超时透传 ====================
 
-# ==================== 1. 地址、凭据优先级、作用域隔离与热加载 ====================
-
-def test_url_and_credential_precedence_target_isolation_and_hot_reload(
-    wire, tmp_path, monkeypatch, capsys
-):
+def test_default_connection_and_status_timeout_forwarding(wire, capsys):
     wire.on("GET", "/health", wire.json({"status": "ok"}))
 
-    # 1. 无环境变量与参数：走默认地址、无 Authorization
     assert cli_app.run_cli(["status"]) == 0
     assert wire.requests[-1].base_url == "http://127.0.0.1:8765"
     assert "authorization" not in wire.requests[-1].headers
 
-    # 2. AGENTIZE_BRIDGE_URL + AGENTIZE_BRIDGE_TOKEN_FILE（且热加载更新后的令牌）
-    token_file = tmp_path / "bridge-token.json"
-    token_file.write_text(json.dumps({"token": "file-token-v1-12345"}), encoding="utf-8")
-    monkeypatch.setenv("AGENTIZE_BRIDGE_URL", "http://app:9000")
-    monkeypatch.setenv("AGENTIZE_BRIDGE_TOKEN_FILE", str(token_file))
-
-    assert cli_app.run_cli(["status"]) == 0
-    assert wire.requests[-1].base_url == "http://app:9000"
-    assert wire.requests[-1].headers.get("authorization") == "Bearer file-token-v1-12345"
-
-    token_file.write_text(json.dumps({"token": "file-token-v2-67890"}), encoding="utf-8")
-    assert cli_app.run_cli(["status"]) == 0
-    assert wire.requests[-1].headers.get("authorization") == "Bearer file-token-v2-67890"
-
-    # 3. AGENTIZE_BRIDGE_TOKEN 优先于 AGENTIZE_BRIDGE_TOKEN_FILE，且令牌落在不可重定向头防 302 泄露
-    monkeypatch.setenv("AGENTIZE_BRIDGE_TOKEN", "direct-token-123456")
-    assert cli_app.run_cli(["status"]) == 0
-    assert wire.requests[-1].headers.get("authorization") == "Bearer direct-token-123456"
-    assert wire.requests[-1].unredirected_headers.get("authorization") == "Bearer direct-token-123456"
-
-    # 4. 同一目标 URL 下，显式 --token-file 必须优先于环境变量 AGENTIZE_BRIDGE_TOKEN
-    explicit_same_target = tmp_path / "explicit-same-target.json"
-    explicit_same_target.write_text(json.dumps({"token": "explicit-same-abcdef"}), encoding="utf-8")
-    assert cli_app.run_cli(["status", "--token-file", str(explicit_same_target)]) == 0
-    assert wire.requests[-1].base_url == "http://app:9000"
-    assert wire.requests[-1].headers.get("authorization") == "Bearer explicit-same-abcdef"
-
-    # 5. --url 切换到非匹配目标时，绝不泄露环境变量凭据
-    assert cli_app.run_cli(["status", "--url", "http://other:9001"]) == 0
-    assert wire.requests[-1].base_url == "http://other:9001"
-    assert "authorization" not in wire.requests[-1].headers
-
-    # 6. 跨目标时显式 --token-file 生效
-    remote_token = tmp_path / "remote-token.json"
-    remote_token.write_text(json.dumps({"token": "remote-token-abcdef"}), encoding="utf-8")
-    assert cli_app.run_cli(
-        ["--token-file", str(remote_token), "status", "--url", "https://other.example"]
-    ) == 0
-    assert wire.requests[-1].base_url == "https://other.example"
-    assert wire.requests[-1].headers.get("authorization") == "Bearer remote-token-abcdef"
+    assert cli_app.run_cli(["status", "-t", "1.5"]) == 0
+    assert wire.requests[-1].socket_timeout == pytest.approx(1.5)
     capsys.readouterr()
 
 
-# ==================== 2. 默认超时相对关系与显式覆盖（不锁死默认常数） ====================
-
-def test_timeout_defaults_are_positive_ordered_and_overridable(wire, capsys):
-    wire.on("GET", "/health", wire.json({"status": "ok"}))
-    wire.on("POST", "/command/ping", wire.json("pong"))
-
-    assert cli_app.run_cli(["status"]) == 0
-    status_default = wire.requests[-1].socket_timeout
-
-    assert cli_app.run_cli(["call", "ping"]) == 0
-    call_req = wire.requests[-1]
-    call_default = float(call_req.query["timeout"][0])
-
-    # 机制关系：默认超时均为正数，探测短于调用，且客户端 socket 等待保留网络余量
-    assert status_default is not None and status_default > 0
-    assert call_default > status_default
-    assert call_req.socket_timeout is not None and call_req.socket_timeout > call_default
-
-    # 动态覆盖默认超时
-    custom_status = status_default / 2
-    assert cli_app.run_cli(["status", "-t", str(custom_status)]) == 0
-    assert wire.requests[-1].socket_timeout == pytest.approx(custom_status)
-
-    custom_call = call_default / 2
-    assert cli_app.run_cli(["call", "ping", "-t", str(custom_call)]) == 0
-    override_req = wire.requests[-1]
-    assert float(override_req.query["timeout"][0]) == pytest.approx(custom_call)
-    assert override_req.socket_timeout is not None and override_req.socket_timeout > custom_call
-    capsys.readouterr()
-
-
-# ==================== 3. status / list / describe 子命令契约 ====================
+# ==================== 2. status / list / describe 子命令契约 ====================
 
 def test_status_reports_health_and_rejects_unexpected_responses(wire, monkeypatch, capsys):
     monkeypatch.setenv("AGENTIZE_BRIDGE_URL", "http://app:9000")
@@ -205,7 +131,7 @@ def test_describe_renders_command_info_binary_guidance_and_missing_error(wire, c
     assert "azb list" in missing.err
 
 
-# ==================== 4. call 参数校验、JSON/二进制输出与原子写盘 ====================
+# ==================== 3. call 参数校验、JSON/二进制输出与原子写盘 ====================
 
 def test_call_sends_json_args_accept_header_and_prints_utf8_json(wire, capsys):
     wire.on("POST", "/command/process", wire.json({"result": "成功"}))
@@ -273,7 +199,7 @@ def test_call_binary_sends_binary_accept_and_atomically_overwrites_file(wire, tm
     assert "application/json" not in accept
 
 
-def test_call_binary_guards_type_mismatch_save_failure_truncation_and_16mib_limit(
+def test_call_binary_guards_type_mismatch_save_failure_and_truncation(
     wire, tmp_path, capsys
 ):
     # 1. 未带 -o 却收到二进制 -> 失败
@@ -299,38 +225,20 @@ def test_call_binary_guards_type_mismatch_save_failure_truncation_and_16mib_limi
     assert list(tmp_path.iterdir()) == [target_dir]
     assert target_dir.is_dir()
 
-    # 4. 恰好 16 MiB 完整二进制 -> 允许保存
-    exact_16mib = b"x" * _MAX_CLI_BINARY_BYTES
-    exact_file = tmp_path / "exact_16mib.bin"
-    wire.on(
-        "POST",
-        "/command/capture",
-        wire.binary(exact_16mib, headers=(("Content-Length", str(_MAX_CLI_BINARY_BYTES)),)),
-    )
-    assert cli_app.run_cli(["call", "capture", "-o", str(exact_file)]) == 0
-    assert exact_file.stat().st_size == _MAX_CLI_BINARY_BYTES
-    capsys.readouterr()
-
-    # 5. 无 Content-Length 声明、实际流超过 16 MiB（单一原因）-> 拒绝且不落盘
-    oversized = tmp_path / "too_big.bin"
-    wire.on("POST", "/command/capture", wire.binary(b"x" * (_MAX_CLI_BINARY_BYTES + 1)))
-    assert cli_app.run_cli(["call", "capture", "-o", str(oversized)]) == 1
-    assert capsys.readouterr().out == ""
-    assert not oversized.exists()
-
-    # 6. 声明 4 字节但实际仅 3 字节（单一原因截断）-> 拒绝且不落盘
-    truncated = tmp_path / "truncated.bin"
+    # 4. 传输截断 -> 失败且不破坏已有文件
+    existing = tmp_path / "existing.bin"
+    existing.write_bytes(b"keep-old-content")
     wire.on(
         "POST",
         "/command/capture",
         wire.binary(b"123", headers=(("Content-Length", "4"),)),
     )
-    assert cli_app.run_cli(["call", "capture", "-o", str(truncated)]) == 1
+    assert cli_app.run_cli(["call", "capture", "-o", str(existing)]) == 1
     assert capsys.readouterr().out == ""
-    assert not truncated.exists()
+    assert existing.read_bytes() == b"keep-old-content"
 
 
-# ==================== 5. 错误流分离与可执行的 shell 建议命令 ====================
+# ==================== 4. 错误流分离与可执行的 shell 建议命令 ====================
 
 @pytest.mark.parametrize(("make_responder", "extra_args", "expected_in_err"), [
     pytest.param(
