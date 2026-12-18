@@ -14,7 +14,7 @@ def run_cli(argv: list[str] | None = None, *, prog: str = "agentize-bridge") -> 
         parser.exit()
 
     options = parser.parse_args(argv)
-    result = Executor(prog).execute(options, is_terminal=sys.stdout.isatty())
+    result = Executor(prog, options, is_terminal=sys.stdout.isatty()).execute()
     emit(result)
     return result.exit_code
 
