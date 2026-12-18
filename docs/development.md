@@ -32,7 +32,7 @@ Python 集成从 `agentize_bridge` 导入公开对象 `AgentizeServer`、`Binary
 
 ```mermaid
 flowchart TD
-    adapters["_adapters/<br/>CLI、MCP、HTTP 客户端"]
+    adapters["_adapters/<br/>CLI、MCP、Bridge 客户端"]
     server["_server/<br/>HTTP 服务、调度、访问日志"]
     runtime["_runtime/<br/>命令执行、实例容器、主线程队列"]
     core["_core/<br/>命令定义、注册、参数 Schema"]
@@ -56,7 +56,7 @@ flowchart TD
 | [`_server/bridge.py`](../src/agentize_bridge/_server/bridge.py) | 提供 `AgentizeServer`，管理 HTTP 路由、线程分流、超时和服务启停 |
 | [`_server/accept.py`](../src/agentize_bridge/_server/accept.py) | 协商命令响应的媒体类型 |
 | [`_server/access_log.py`](../src/agentize_bridge/_server/access_log.py) | 在 ASGI 入口记录 HTTP 访问日志 |
-| [`_adapters/http_client.py`](../src/agentize_bridge/_adapters/http_client.py) | 提供 CLI 和 MCP 共用的 HTTP 客户端 |
+| [`_adapters/bridge_client.py`](../src/agentize_bridge/_adapters/bridge_client.py) | 提供 CLI 和 MCP 共用的 Bridge 客户端与连接配置 |
 
 ## 设计要点
 

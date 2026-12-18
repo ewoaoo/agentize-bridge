@@ -14,7 +14,7 @@ from mcp.client.session import ClientSession
 from mcp.shared.memory import create_client_server_memory_streams
 import pytest
 
-from agentize_bridge._adapters import http_client as http_client_module
+from agentize_bridge._adapters import bridge_client as bridge_client_module
 from agentize_bridge._adapters import mcp_server as mcp_adapter
 
 
@@ -95,6 +95,15 @@ class FakeHttpWire:
             headers=(("Content-Type", media_type), *headers),
         )
 
+    @staticmethod
+    def raw(
+        body: bytes,
+        *,
+        status: int = 200,
+        headers: tuple[tuple[str, str], ...] = (),
+    ) -> WireResponse:
+        return WireResponse(status=status, body=body, headers=headers)
+
     def on(self, method: str, path: str, responder: WireResponse | Exception | Callable[[RecordedRequest], Any]) -> None:
         self._routes[(method.upper(), path)] = responder
 
@@ -151,7 +160,7 @@ class FakeHttpWire:
 @pytest.fixture
 def wire(monkeypatch) -> FakeHttpWire:
     stub = FakeHttpWire()
-    monkeypatch.setattr(http_client_module, "urlopen", stub.handle)
+    monkeypatch.setattr(bridge_client_module, "urlopen", stub.handle)
     return stub
 
 

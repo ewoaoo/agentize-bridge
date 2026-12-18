@@ -225,6 +225,21 @@ def test_call_sends_json_args_accept_header_and_prints_utf8_json(wire, capsys):
     capsys.readouterr()
 
 
+def test_call_accepts_null_json_and_rejects_empty_or_malformed_json_responses(wire, capsys):
+    wire.on("POST", "/command/noop", wire.json(None))
+    assert cli_app.run_cli(["call", "noop"]) == 0
+    out = capsys.readouterr()
+    assert json.loads(out.out) is None
+    assert out.err == ""
+
+    for bad_body in (b"", b"{broken"):
+        wire.on("POST", "/command/noop", wire.raw(bad_body, headers=(("Content-Type", "application/json"),)))
+        assert cli_app.run_cli(["call", "noop"]) == 1
+        err = capsys.readouterr()
+        assert err.out == ""
+        assert err.err.strip()
+
+
 @pytest.mark.parametrize("bad_args", [
     pytest.param("{invalid}", id="syntax-error"),
     pytest.param("[]", id="non-object-json"),

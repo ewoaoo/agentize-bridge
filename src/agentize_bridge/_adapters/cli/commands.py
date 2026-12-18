@@ -1,5 +1,4 @@
 import json
-import os
 import shlex
 from argparse import Namespace
 from contextlib import suppress
@@ -7,29 +6,30 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from ..http_client import (
-    BINARY_MEDIA_TYPES,
+from ..bridge_client import (
     BRIDGE_URL_ENV,
-    DEFAULT_BRIDGE_URL,
     TOKEN_ENV,
     TOKEN_FILE_ENV,
-    HttpClient,
-    HttpClientError,
-    resolve_auth_from_env,
+    BinaryResponse,
+    BridgeClient,
+    BridgeClientError,
+    ClientConfig,
 )
 from .output import CommandDetails, ParameterDetails, Result
 
-_BINARY_ACCEPT = ", ".join(sorted(BINARY_MEDIA_TYPES))
+_URL_SOURCE_LABELS = {
+    "explicit": "--url",
+    "environment": BRIDGE_URL_ENV,
+    "default": "默认地址",
+}
 
 
 @dataclass(frozen=True)
 class _Request:
     action: str
-    url: str
-    url_source: str
+    config: ClientConfig
     explicit_url: str | None
-    token_file: Path | None
-    timeout: float
+    explicit_token_file: Path | None
     command: str | None
     arguments: str
     list_format: str
@@ -37,20 +37,12 @@ class _Request:
 
 
 class Executor:
-    DEFAULT_URL = DEFAULT_BRIDGE_URL
-    URL_ENV = BRIDGE_URL_ENV
-    DEFAULT_TIMEOUT = 30
-    COMMAND_TIMEOUTS = {"status": 3}
     DEFAULT_ARGUMENTS = "{}"
     TERMINAL_LIST_FORMAT = "table"
     PIPE_LIST_FORMAT = "json"
 
     def __init__(self, prog: str):
         self.prog = prog
-
-    @classmethod
-    def default_timeout(cls, action: str) -> int:
-        return cls.COMMAND_TIMEOUTS.get(action, cls.DEFAULT_TIMEOUT)
 
     def execute(self, options: Namespace, *, is_terminal: bool) -> Result:
         handlers = {
@@ -60,53 +52,42 @@ class Executor:
             "call": self.execute_call,
         }
         handler = handlers[options.action]
-        request = self._resolve(options, is_terminal=is_terminal)
         try:
-            auth = (
-                {"token_file": request.token_file}
-                if request.token_file is not None
-                else resolve_auth_from_env(request.url)
-            )
-            client = HttpClient(request.url, timeout=request.timeout, **auth)
+            request = self._resolve(options, is_terminal=is_terminal)
+            client = BridgeClient(request.config)
             return handler(request, client)
-        except HttpClientError as exc:
+        except BridgeClientError as exc:
             return self._http_failure(request, exc)
         except ValueError as exc:
             return Result("text", str(exc), exit_code=1)
 
     def _resolve(self, options: Namespace, *, is_terminal: bool) -> _Request:
         explicit_url = getattr(options, "url", None)
-        if explicit_url is not None:
-            url, source = explicit_url, "--url"
-        elif (env_url := os.getenv(self.URL_ENV)) is not None:
-            url, source = env_url, self.URL_ENV
-        else:
-            url, source = self.DEFAULT_URL, "默认地址"
-
-        default_timeout = self.default_timeout(options.action)
+        explicit_token_file = getattr(options, "token_file", None)
+        config = ClientConfig.from_env(
+            url=explicit_url,
+            timeout=getattr(options, "timeout", None),
+            token_file=explicit_token_file,
+        )
         default_format = self.TERMINAL_LIST_FORMAT if is_terminal else self.PIPE_LIST_FORMAT
         return _Request(
             action=options.action,
-            url=url,
-            url_source=source,
+            config=config,
             explicit_url=explicit_url,
-            token_file=getattr(options, "token_file", None),
-            timeout=getattr(options, "timeout", default_timeout),
+            explicit_token_file=explicit_token_file,
             command=getattr(options, "command", None),
             arguments=getattr(options, "args", self.DEFAULT_ARGUMENTS),
             list_format=getattr(options, "output", default_format),
             output_file=getattr(options, "output_file", None),
         )
 
-    def execute_status(self, request: _Request, client: HttpClient) -> Result:
-        health = client.get("/health")
-        if not isinstance(health, dict) or health.get("status") != "ok":
-            message = f"{client.base_url} 的 /health 响应不符合 Bridge 约定"
-            return Result("text", message, exit_code=1)
-        return Result("text", f"连接正常 {client.base_url}（{request.url_source}）")
+    def execute_status(self, request: _Request, client: BridgeClient) -> Result:
+        client.check_health()
+        source = _URL_SOURCE_LABELS[request.config.url_source]
+        return Result("text", f"连接正常 {client.config.base_url}（{source}）")
 
-    def execute_list(self, request: _Request, client: HttpClient) -> Result:
-        commands = self._fetch_commands(client)
+    def execute_list(self, request: _Request, client: BridgeClient) -> Result:
+        commands = client.list_commands()
         if request.list_format == "json":
             return Result("json", commands)
         if not commands:
@@ -119,12 +100,16 @@ class Executor:
             rows.append((command["name"], summary))
         return Result("table", (("命令", "说明"), rows))
 
-    def execute_describe(self, request: _Request, client: HttpClient) -> Result:
-        for command in self._fetch_commands(client):
+    def execute_describe(self, request: _Request, client: BridgeClient) -> Result:
+        for command in client.list_commands():
             if command["name"] == request.command:
                 break
         else:
-            listing = self._invocation("list", url=request.explicit_url, token_file=request.token_file)
+            listing = self._invocation(
+                "list",
+                url=request.explicit_url,
+                token_file=request.explicit_token_file,
+            )
             return Result("text", f"找不到命令 {request.command!r}。用 {listing} 查看命令名称。",
                           exit_code=1)
 
@@ -161,7 +146,7 @@ class Executor:
             example = self._invocation(
                 "call",
                 url=request.explicit_url,
-                token_file=request.token_file,
+                token_file=request.explicit_token_file,
                 command=request.command,
                 arguments=json.dumps(example_args, ensure_ascii=False) if example_args is not None else None,
                 output_file="PATH" if kind == "binary" else None,
@@ -182,7 +167,7 @@ class Executor:
             example=example,
         ))
 
-    def execute_call(self, request: _Request, client: HttpClient) -> Result:
+    def execute_call(self, request: _Request, client: BridgeClient) -> Result:
         try:
             arguments = json.loads(request.arguments, parse_constant=_reject_json_constant)
         except json.JSONDecodeError as exc:
@@ -191,12 +176,16 @@ class Executor:
         if not isinstance(arguments, dict):
             return Result("text", "--args 必须是一个 JSON 对象", exit_code=1)
 
-        accept = _BINARY_ACCEPT if request.output_file is not None else "application/json"
+        accept = "binary" if request.output_file is not None else "json"
         try:
-            value = client.call_command(request.command, arguments, timeout=request.timeout, accept=accept)
-        except HttpClientError as exc:
+            value = client.call_command(request.command, arguments, accept=accept)
+        except BridgeClientError as exc:
             if exc.status_code == 404:
-                listing = self._invocation("list", url=request.explicit_url, token_file=request.token_file)
+                listing = self._invocation(
+                    "list",
+                    url=request.explicit_url,
+                    token_file=request.explicit_token_file,
+                )
                 hint = f"用 {listing} 查看命令名称。"
             elif exc.status_code == 406:
                 hint = "用 -o PATH 保存二进制结果。"
@@ -206,7 +195,7 @@ class Executor:
                 describe = self._invocation(
                     "describe",
                     url=request.explicit_url,
-                    token_file=request.token_file,
+                    token_file=request.explicit_token_file,
                     command=request.command,
                 )
                 hint = f"用 {describe} 查看参数。"
@@ -216,13 +205,12 @@ class Executor:
                 raise
             return self._http_failure(request, exc, hint=hint)
 
-        if isinstance(value, tuple):
+        if isinstance(value, BinaryResponse):
             output_file = request.output_file
             if output_file is None:
                 return Result("text", "请用 --output PATH 保存二进制结果", exit_code=1)
-            data, _ = value
             try:
-                _write_binary_file(output_file, data)
+                _write_binary_file(output_file, value.data)
             except OSError as exc:
                 return Result("text", f"保存失败：{exc}", exit_code=1)
             return Result("text", f"已保存到 {output_file}")
@@ -231,23 +219,18 @@ class Executor:
             return Result("text", "--output 用于保存二进制结果", exit_code=1)
         return Result("json", value)
 
-    @staticmethod
-    def _fetch_commands(client: HttpClient) -> list[dict]:
-        commands = client.get("/commands")
-        if not isinstance(commands, list) or any(
-            not isinstance(command, dict) or not isinstance(command.get("name"), str)
-            for command in commands
-        ):
-            raise ValueError("/commands 响应不符合 Bridge 约定")
-        return commands
-
     def _http_failure(
-            self, request: _Request, exc: HttpClientError, *, hint: str | None = None,
+            self, request: _Request, exc: BridgeClientError, *, hint: str | None = None,
     ) -> Result:
+        base_url = request.config.base_url
         if exc.status_code is None:
-            message = f"{request.url} · {exc}"
+            message = f"{base_url} · {exc}"
             if exc.kind == "connection" and request.action != "status":
-                check = self._invocation("status", url=request.url, token_file=request.token_file)
+                check = self._invocation(
+                    "status",
+                    url=base_url,
+                    token_file=request.explicit_token_file,
+                )
                 hint = f"可用 {check} 检查连接。"
             return Result("text", message, exit_code=1, hint=hint)
 
@@ -264,14 +247,14 @@ class Executor:
         if exc.status_code == 401 and hint is None:
             hint = (
                 f"请检查 --token-file，也可将 {TOKEN_ENV} 或 "
-                f"{TOKEN_FILE_ENV} 与 {self.URL_ENV} 一起设置。"
+                f"{TOKEN_FILE_ENV} 与 {BRIDGE_URL_ENV} 一起设置。"
             )
 
         message = f"HTTP {exc.status_code}"
         if detail:
             message += f" · {detail}"
         if request.action != "call":
-            message = f"{request.url} · {message}"
+            message = f"{base_url} · {message}"
         return Result("text", message, exit_code=1, hint=hint)
 
     def _invocation(
