@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentize-bridge"
-version = "0.2.1"
+version = "0.2.2"
 description = "一个轻量级框架，用于通过 HTTP、CLI 和 MCP 暴露现有的 Python 应用程序命令。"
 readme = "README.md"
 authors = [{ name = "ewoaoo" }]
@@ -18,6 +18,9 @@ dependencies = [
     "pydantic>=2.7.4",
     "uvicorn>=0.54.0",
 ]
+
+[project.urls]
+"Release Notes" = "https://github.com/ewoaoo/agentize-bridge/releases"
 
 [project.scripts]
 agentize-bridge = "agentize_bridge._adapters.cli.app:main"
