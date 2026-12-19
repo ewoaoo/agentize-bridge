@@ -9,6 +9,7 @@ from os import PathLike
 from pathlib import Path
 from typing import Literal
 
+from anyio.lowlevel import checkpoint
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
 from starlette.concurrency import run_in_threadpool
@@ -98,6 +99,9 @@ class AccessLogApp:
         with ExitStack() as resources:
             async def send_lifespan(message: Message) -> None:
                 if message["type"] == "lifespan.startup.complete":
+                    # 在通知 Uvicorn 服务就绪前加载 AnyIO 后端，避免首个请求承担初始化开销
+                    await checkpoint()
+
                     state = scope["state"]
                     logger = self._open_access_logger(resources)
 

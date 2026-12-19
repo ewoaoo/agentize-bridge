@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Iterable
 from unicodedata import combining, east_asian_width
 
-from ...__version__ import __version__
 from ..bridge_client import (
     BRIDGE_URL_ENV,
     DEFAULT_BRIDGE_URL,
@@ -87,7 +86,7 @@ def create_parser(prog: str) -> ArgumentParser:
 
     options = parser.add_argument_group("选项")
     _add_connection_options(options)
-    options.add_argument("-v", "--version", action="version", version=f"%(prog)s {__version__}",
+    options.add_argument("-v", "--version", action=_VersionAction, nargs=0, default=SUPPRESS,
                          help="显示本地客户端版本并退出")
     _add_help_option(options)
 
@@ -160,6 +159,14 @@ def create_parser(prog: str) -> ArgumentParser:
 
 def _add_help_option(group) -> None:
     group.add_argument("-h", "--help", action="help", default=SUPPRESS, help="显示本帮助并退出")
+
+
+class _VersionAction(Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        from ..._version import __version__
+
+        print(f"{parser.prog} {__version__}")
+        parser.exit()
 
 
 class HelpFormatter(RawDescriptionHelpFormatter):

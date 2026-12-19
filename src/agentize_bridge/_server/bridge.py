@@ -25,7 +25,7 @@ from .._runtime.executor import (
     CommandNotFoundError,
 )
 from .._runtime.queues import CommandQueue
-from ..__version__ import __version__
+from .._version import __version__
 from .accept import DECLARED_MEDIA_TYPES, JSON_MEDIA_TYPE, accepted_media_types
 from .access_log import AccessLogApp, LogMode, record_access_detail
 from .credentials import AuthSetting, DEFAULT_TOKEN_FILE, load_or_create_credential, parse_auth_setting
